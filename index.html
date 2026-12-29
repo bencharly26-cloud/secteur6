@@ -96,8 +96,15 @@ xrBtn.addEventListener('click', async () => {
       currentSession = null;
       xrBtn.textContent = '[ ENTRER EN VR ]';
       hasPrevHand.left = hasPrevHand.right = false;
+      verticalVelocity = 0;
+      rigVelocity.set(0, 0, 0);
+      rig.position.set(0, 0, 0.6);
+      rig.rotation.set(0, 0, 0);
       camera.position.set(0, 1.15, 0);
+      camera.rotation.set(0, 0, 0);
     });
+    verticalVelocity = 0;
+    rigVelocity.set(0, 0, 0);
     rig.position.set(0, 0, 0.6);
     rig.rotation.set(0, 0, 0);
     camera.position.set(0, 0, 0);
@@ -319,7 +326,7 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- AVATAR STYLE MONKROT / GILLA (mains organiques sculptées, bras continus, tête cachée en 1re personne) ---
+// --- AVATAR STYLE MONKROT / GILLA ---
 const AVATAR_PRESETS = {
   gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
   monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
@@ -338,7 +345,7 @@ const furMat = makeFurMat(activePreset.fur, 2, 2);
 const bellyMat = makeFurMat(activePreset.belly, 1, 1);
 
 const gorillaBody = new THREE.Group();
-rig.add(gorillaBody);
+scene.add(gorillaBody);
 
 const bodyGroup = new THREE.Group();
 bodyGroup.position.set(0, -0.44, 0.08);
@@ -391,7 +398,6 @@ const armSegments = {
 armSegments.left.elbow.castShadow = armSegments.right.elbow.castShadow = true;
 scene.add(armSegments.left.elbow, armSegments.right.elbow);
 
-// Doigt organique (capsules arrondies + articulation sans trou)
 function makeOrganicFinger(length, radius, sideSign) {
   const pivot = new THREE.Group();
 
@@ -416,7 +422,6 @@ function makeOrganicFinger(length, radius, sideSign) {
   return { pivot, joint };
 }
 
-// Vraie main de gorille à 3 doigts (paume sculptée + pouce opposable + index + majeur)
 function makeThreeFingerHand(side) {
   const sign = side === 'left' ? -1 : 1;
   const hand = new THREE.Group();
@@ -462,7 +467,8 @@ const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHan
 const handAnchors = { left: new THREE.Group(), right: new THREE.Group() };
 handAnchors.left.add(handNodes.left.group);
 handAnchors.right.add(handNodes.right.group);
-rig.add(handAnchors.left, handAnchors.right);
+// Ancres en coordonnées monde pour éviter tout double décalage avec rig en VR
+scene.add(handAnchors.left, handAnchors.right);
 
 const tmpShoulderWorld = new THREE.Vector3();
 const tmpHandWorld = new THREE.Vector3();
@@ -509,26 +515,16 @@ const gripMatrix = new THREE.Matrix4();
 const gripPos = new THREE.Vector3();
 const gripQuat = new THREE.Quaternion();
 const gripScale = new THREE.Vector3();
-const rigInvMatrix = new THREE.Matrix4();
-const rigInvQuat = new THREE.Quaternion();
 
 const handRadius = 0.14;
-const floorTargetWorld = new THREE.Vector3();
-const floorTargetLocal = new THREE.Vector3();
 
 function setHandOnFloor(side, swingOffset = 0) {
   const sign = side === 'left' ? -1 : 1;
-  rig.updateMatrixWorld(true);
-
-  floorTargetWorld.set(
-    rig.position.x + sign * 0.36,
+  handAnchors[side].position.set(
+    gorillaBody.position.x + sign * 0.36,
     handRadius * 0.5,
-    rig.position.z - 0.42 + swingOffset
+    gorillaBody.position.z - 0.42 + swingOffset
   );
-  floorTargetLocal.copy(floorTargetWorld);
-  rig.worldToLocal(floorTargetLocal);
-
-  handAnchors[side].position.copy(floorTargetLocal);
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
 }
@@ -545,10 +541,6 @@ function syncXRControllers(frame) {
     return;
   }
 
-  rig.updateMatrixWorld(true);
-  rigInvMatrix.copy(rig.matrixWorld).invert();
-  rigInvQuat.setFromRotationMatrix(rigInvMatrix);
-
   for (const source of session.inputSources) {
     const side = source.handedness;
     if (side !== 'left' && side !== 'right') continue;
@@ -561,9 +553,7 @@ function syncXRControllers(frame) {
     gripMatrix.fromArray(pose.transform.matrix);
     gripMatrix.decompose(gripPos, gripQuat, gripScale);
 
-    gripPos.applyMatrix4(rigInvMatrix);
-    gripQuat.premultiply(rigInvQuat);
-
+    // handAnchors est en monde : on applique directement le pose local-floor
     handAnchors[side].position.copy(gripPos);
     handAnchors[side].quaternion.copy(gripQuat);
     inputStates[side].connected = true;
@@ -719,11 +709,7 @@ renderer.setAnimationLoop((time, frame) => {
     xrCam.getWorldPosition(xrCamPos);
     xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
 
-    gorillaBody.position.set(
-      xrCamPos.x - rig.position.x,
-      xrCamPos.y - rig.position.y,
-      xrCamPos.z - rig.position.z
-    );
+    gorillaBody.position.set(xrCamPos.x, xrCamPos.y, xrCamPos.z);
     gorillaBody.rotation.y = xrCamEuler.y;
 
     syncXRControllers(frame);
@@ -731,9 +717,6 @@ renderer.setAnimationLoop((time, frame) => {
     if (!inputStates.right.connected) setHandOnFloor('right');
     updateArmLocomotion(dt);
   } else {
-    gorillaBody.position.set(camera.position.x, camera.position.y, camera.position.z);
-    gorillaBody.rotation.y = camera.rotation.y;
-
     let f = 0, s = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
@@ -749,6 +732,10 @@ renderer.setAnimationLoop((time, frame) => {
       rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
       rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
     }
+
+    camera.getWorldPosition(xrCamPos);
+    gorillaBody.position.set(xrCamPos.x, xrCamPos.y, xrCamPos.z);
+    gorillaBody.rotation.y = camera.rotation.y;
 
     const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
     setHandOnFloor('left', swing);
