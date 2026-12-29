@@ -9,9 +9,9 @@
   #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; }
   #xr-btn {
     position:fixed; top:12px; right:12px;
-    background:rgba(2,18,6,0.75); color:#4dff7a; border:1px solid #4dff7a;
-    padding:6px 12px; font-family:Courier New,monospace; font-size:12px;
-    cursor:pointer; display:none; letter-spacing:1px;
+    background:rgba(2,18,6,0.85); color:#4dff7a; border:1px solid #4dff7a;
+    padding:8px 14px; font-family:Courier New,monospace; font-size:13px;
+    cursor:pointer; display:none; letter-spacing:1px; z-index:10;
   }
   #xr-btn:hover { background:#4dff7a; color:#021206; }
 </style>
@@ -23,7 +23,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6<br>Glisse pour regarder · ZQSD / WASD / Flèches pour bouger</div>
+<div id="info">SECTEUR 6<br>VR : Pose une main au sol et tire pour avancer<br>PC : Glisse pour regarder · ZQSD / WASD pour bouger</div>
 <button id="xr-btn">[ ENTRER EN VR ]</button>
 
 <script type="module">
@@ -34,12 +34,13 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
 
-// --- Gestion discrète du démarrage WebXR (sans VRButton moche) ---
+// --- Gestion WebXR optimisée Meta Quest 3S ---
 const xrBtn = document.getElementById('xr-btn');
 let currentSession = null;
 
@@ -53,11 +54,12 @@ xrBtn.addEventListener('click', async () => {
   if (!currentSession) {
     try {
       const session = await navigator.xr.requestSession('immersive-vr', {
-        optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+        optionalFeatures: ['local-floor', 'bounded-floor']
       });
       session.addEventListener('end', () => {
         currentSession = null;
         xrBtn.textContent = '[ ENTRER EN VR ]';
+        hasPrevHand[0] = hasPrevHand[1] = false;
       });
       await renderer.xr.setSession(session);
       currentSession = session;
@@ -81,7 +83,7 @@ rig.position.set(0, 0, 0.6);
 rig.add(camera);
 scene.add(rig);
 
-// --- Générateur de textures PBR procédurales ---
+// --- Textures PBR procédurales ---
 function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -96,36 +98,25 @@ function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
 
 function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
   const colorMap = canvasTex(size, size, (g, w, h) => {
-    g.fillStyle = base;
-    g.fillRect(0, 0, w, h);
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 6500; i++) {
       const a = Math.random() * 0.14;
       g.fillStyle = Math.random() > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.35})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
-    g.strokeStyle = 'rgba(220,225,220,0.08)';
-    g.lineWidth = 1;
+    g.strokeStyle = 'rgba(220,225,220,0.08)'; g.lineWidth = 1;
     for (let i = 0; i < 45; i++) {
       const x = Math.random() * w, y = Math.random() * h;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60);
-      g.stroke();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60); g.stroke();
     }
     for (let i = 0; i < rust; i++) {
-      const x = Math.random() * w, y = Math.random() * h;
-      const len = 60 + Math.random() * 140;
+      const x = Math.random() * w, y = Math.random() * h, len = 60 + Math.random() * 140;
       const gr = g.createLinearGradient(x, y, x, y + len);
-      gr.addColorStop(0, 'rgba(115,48,18,0.65)');
-      gr.addColorStop(0.5, 'rgba(90,38,14,0.35)');
-      gr.addColorStop(1, 'rgba(90,38,14,0)');
-      g.fillStyle = gr;
-      g.fillRect(x, y, 2 + Math.random() * 8, len);
+      gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(0.5, 'rgba(90,38,14,0.35)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
+      g.fillStyle = gr; g.fillRect(x, y, 2 + Math.random() * 8, len);
     }
     if (rust > 10) {
-      g.strokeStyle = 'rgba(0,0,0,0.35)';
-      g.lineWidth = 3;
-      g.strokeRect(2, 2, w - 4, h - 4);
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, h - 4);
       g.fillStyle = 'rgba(25,28,26,0.7)';
       for (let i = 24; i < w; i += 64) {
         g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
@@ -135,27 +126,21 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
   }, rx, ry, true);
 
   const roughMap = canvasTex(size, size, (g, w, h) => {
-    g.fillStyle = '#9a9a9a';
-    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 4000; i++) {
       const v = 90 + Math.floor(Math.random() * 110);
-      g.fillStyle = `rgb(${v},${v},${v})`;
-      g.fillRect(Math.random() * w, Math.random() * h, 4, 4);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 4, 4);
     }
   }, rx, ry, false);
 
   const bumpMap = canvasTex(size, size, (g, w, h) => {
-    g.fillStyle = '#808080';
-    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 4000; i++) {
       const v = 100 + Math.floor(Math.random() * 55);
-      g.fillStyle = `rgb(${v},${v},${v})`;
-      g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
     if (rust > 10) {
-      g.strokeStyle = '#303030';
-      g.lineWidth = 4;
-      g.strokeRect(2, 2, w - 4, h - 4);
+      g.strokeStyle = '#303030'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
       g.fillStyle = '#e0e0e0';
       for (let i = 24; i < w; i += 64) {
         g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
@@ -175,9 +160,7 @@ function makeFloorMaps(rx = 2, ry = 4) {
       g.fillStyle = isBump ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
       g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
     }
-    g.strokeStyle = stroke;
-    g.lineWidth = 8;
-    g.lineCap = 'round';
+    g.strokeStyle = stroke; g.lineWidth = 8; g.lineCap = 'round';
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
       const cx = x * 64 + 32, cy = y * 64 + 32, d = (x + y) % 2 ? 18 : -18;
       g.beginPath(); g.moveTo(cx - 18, cy - d); g.lineTo(cx + 18, cy + d); g.stroke();
@@ -192,9 +175,7 @@ function makeFloorMaps(rx = 2, ry = 4) {
 
 const mat = (color, rough = 0.7, metal = 0.1, maps = null, bumpScale = 0.015) =>
   new THREE.MeshStandardMaterial({
-    color,
-    roughness: rough,
-    metalness: metal,
+    color, roughness: rough, metalness: metal,
     map: maps?.colorMap ?? null,
     roughnessMap: maps?.roughMap ?? null,
     bumpMap: maps?.bumpMap ?? null,
@@ -213,7 +194,6 @@ const gorillaSkin = mat(0x18181b, 0.75, 0.05);
 
 // Colliders pour la locomotion à la Gorilla Tag
 const colliders = [];
-
 function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
   const geo = r ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d);
   const o = new THREE.Mesh(geo, m);
@@ -227,7 +207,7 @@ function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
   return o;
 }
 
-// --- Camionnette : 2,4 m de large, 5 m de long ---
+// --- Camionnette ---
 box(2.5, 0.1, 5.1, floor, 0, -0.05, -0.5, 0, scene, true);
 box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, true);
 box(0.1, 2.3, 5, wall, -1.25, 1.15, -0.5, 0, scene, true);
@@ -240,20 +220,17 @@ for (let z = -2.8; z <= 2; z += 0.8) {
   box(2.4, 0.06, 0.08, dark, 0, 2.27, z);
 }
 
-// Portes arrière
 for (const s of [-1, 1]) {
   box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true);
   box(0.05, 2.0, 0.05, dark, s * 0.15, 1.15, 1.98);
   box(0.22, 0.05, 0.07, dark, s * 0.26, 1.1, 1.95);
-  const win = new THREE.MeshBasicMaterial({ color: 0x0b1a26 });
-  box(0.45, 0.3, 0.02, win, s * 0.62, 1.65, 2.0);
+  box(0.45, 0.3, 0.02, new THREE.MeshBasicMaterial({ color: 0x0b1a26 }), s * 0.62, 1.65, 2.0);
 }
 
-// Bureau
+// Bureau & PC
 box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true);
 for (const x of [-0.68, 0.68]) for (const z of [-2.9, -2.3]) box(0.07, 0.75, 0.07, dark, x, 0.38, z);
 
-// Écran cathodique beige
 box(0.56, 0.46, 0.14, beige, -0.1, 1.14, -2.55, 0.03);
 box(0.46, 0.38, 0.3, beige, -0.1, 1.14, -2.76, 0.06);
 box(0.2, 0.05, 0.2, beigeDark, -0.1, 0.84, -2.62, 0.02);
@@ -285,7 +262,6 @@ function drawScreen(cursor) {
 }
 box(0.02, 0.012, 0.01, new THREE.MeshBasicMaterial({ color: 0x55ff66 }), 0.11, 0.945, -2.476);
 
-// Unité centrale, clavier, souris
 box(0.22, 0.48, 0.46, beige, 0.48, 1.055, -2.65, 0.015);
 for (const y of [1.23, 1.16]) box(0.16, 0.045, 0.01, beigeDark, 0.48, y, -2.416);
 box(0.11, 0.008, 0.012, black, 0.48, 1.16, -2.412);
@@ -300,7 +276,6 @@ const cable = new THREE.CatmullRomCurve3([
 ].map(p => new THREE.Vector3(...p)));
 scene.add(new THREE.Mesh(new THREE.TubeGeometry(cable, 30, 0.006), black));
 
-// Caisses et bidon
 for (const [s, x, y, z] of [[0.6, -0.85, 0.3, -0.6], [0.45, -0.9, 0.825, -0.65], [0.55, 0.88, 0.275, 0.9]]) {
   const crate = box(s, s, s, wood, x, y, z, 0.02, scene, false);
   crate.rotation.y = Math.random() * 0.3;
@@ -337,43 +312,45 @@ scene.add(glow);
 // --- PERSONNAGE GORILLE (sans jambes) ---
 const gorillaTorso = new THREE.Group();
 rig.add(gorillaTorso);
-
-// Torse massif
 const chest = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.52, 0.30, 3, 0.09), gorillaFur);
 chest.position.set(0, -0.35, 0.06);
 chest.castShadow = chest.receiveShadow = true;
 gorillaTorso.add(chest);
-
-// Poitrine plate (peau)
 const belly = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.30, 0.08, 2, 0.04), gorillaSkin);
 belly.position.set(0, -0.38, -0.08);
 gorillaTorso.add(belly);
 
-// Tête masquée en vue première personne (VR et navigateur) pour ne pas bloquer la caméra
-const gorillaHead = new THREE.Group();
-const skull = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.30, 0.28, 3, 0.08), gorillaFur);
-const face = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.16, 0.10, 2, 0.04), gorillaSkin);
-face.position.set(0, -0.02, -0.12);
-gorillaHead.add(skull, face);
-gorillaHead.visible = false;
-camera.add(gorillaHead);
-
-// Contrôleurs VR (Mains)
-const ctrlLeft = renderer.xr.getController(0);
-const ctrlRight = renderer.xr.getController(1);
-rig.add(ctrlLeft, ctrlRight);
+// Contrôleurs VR (Grip = vraie position de la paume sur Meta Quest 3S)
+const ctrl0 = renderer.xr.getControllerGrip(0);
+const ctrl1 = renderer.xr.getControllerGrip(1);
+rig.add(ctrl0, ctrl1);
 
 function makeGorillaHand() {
   const hand = new THREE.Group();
   const palm = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.09, 0.14, 2, 0.03), gorillaSkin);
   palm.castShadow = true;
-  hand.add(palm);
+  // Pastille lumineuse de contact (devient verte quand la main touche une surface)
+  const indicator = new THREE.Mesh(
+    new THREE.SphereGeometry(0.02, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x222222 })
+  );
+  indicator.position.set(0, 0.055, 0);
+  hand.add(palm, indicator);
+  hand.userData.indicator = indicator;
   return hand;
 }
-ctrlLeft.add(makeGorillaHand());
-ctrlRight.add(makeGorillaHand());
+const handMeshes = [makeGorillaHand(), makeGorillaHand()];
+ctrl0.add(handMeshes[0]);
+ctrl1.add(handMeshes[1]);
 
-// Bras articulés reliant l'épaule à la main
+const ctrls = [ctrl0, ctrl1];
+const handConnected = [false, false];
+
+ctrls.forEach((c, idx) => {
+  c.addEventListener('connected', () => { handConnected[idx] = true; });
+  c.addEventListener('disconnected', () => { handConnected[idx] = false; hasPrevHand[idx] = false; });
+});
+
 function makeArmMesh() {
   const geo = new THREE.CylinderGeometry(0.055, 0.065, 1, 10);
   geo.rotateX(Math.PI / 2);
@@ -403,33 +380,37 @@ function updateArm(armMesh, shoulderLocal, handPosLocal) {
 const prevHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const currHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
 const hasPrevHand = [false, false];
-const handRadius = 0.07;
+const handRadius = 0.12;
 const rigVelocity = new THREE.Vector3();
 const handDelta = new THREE.Vector3();
+const testSphere = new THREE.Sphere();
 
-function isTouchingCollider(worldPos) {
-  const sphere = new THREE.Sphere(worldPos, handRadius);
+function isTouchingSurface(worldPos) {
+  // Contact garanti avec le sol
+  if (worldPos.y <= handRadius) return true;
+  testSphere.set(worldPos, handRadius);
   for (let i = 0; i < colliders.length; i++) {
-    if (colliders[i].intersectsSphere(sphere)) return true;
+    if (colliders[i].intersectsSphere(testSphere)) return true;
   }
   return false;
 }
 
 function updateArmLocomotion(dt) {
   if (!renderer.xr.isPresenting) return;
-  const ctrls = [ctrlLeft, ctrlRight];
   let anyContact = false;
 
   for (let i = 0; i < 2; i++) {
+    if (!handConnected[i]) continue;
     ctrls[i].getWorldPosition(currHandWorld[i]);
-    if (hasPrevHand[i]) {
-      if (isTouchingCollider(currHandWorld[i])) {
-        anyContact = true;
-        handDelta.subVectors(prevHandWorld[i], currHandWorld[i]);
-        handDelta.y = 0;
-        rig.position.add(handDelta);
-        rigVelocity.copy(handDelta).divideScalar(Math.max(dt, 0.001));
-      }
+    const touching = isTouchingSurface(currHandWorld[i]);
+    handMeshes[i].userData.indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
+
+    if (hasPrevHand[i] && touching) {
+      anyContact = true;
+      handDelta.subVectors(prevHandWorld[i], currHandWorld[i]);
+      handDelta.y = 0;
+      rig.position.add(handDelta);
+      rigVelocity.copy(handDelta).divideScalar(Math.max(dt, 0.001));
     }
     prevHandWorld[i].copy(currHandWorld[i]);
     hasPrevHand[i] = true;
@@ -444,11 +425,10 @@ function updateArmLocomotion(dt) {
   rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
 }
 
-// --- Souris / doigt + clavier sur navigateur / Chromebook ---
+// --- Souris / Clavier (pour tester sur PC / Chromebook) ---
 let yaw = 0, pitch = 0, drag = false;
 camera.rotation.order = 'YXZ';
-const el = renderer.domElement;
-el.addEventListener('pointerdown', () => drag = true);
+renderer.domElement.addEventListener('pointerdown', () => drag = true);
 addEventListener('pointerup', () => drag = false);
 addEventListener('pointermove', e => {
   if (!drag || renderer.xr.isPresenting) return;
@@ -483,27 +463,22 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
-  // Positionner le torse sous la caméra
   gorillaTorso.position.set(camera.position.x, camera.position.y - 0.16, camera.position.z);
   gorillaTorso.rotation.y = camera.rotation.y;
 
   if (renderer.xr.isPresenting) {
-    updateArm(armLeft, shoulderL, ctrlLeft.position);
-    updateArm(armRight, shoulderR, ctrlRight.position);
+    updateArm(armLeft, shoulderL, ctrl0.position);
+    updateArm(armRight, shoulderR, ctrl1.position);
     updateArmLocomotion(dt);
   } else {
-    // Déplacement clavier (ZQSD / WASD / Flèches) dans le navigateur
     let f = 0, s = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) s += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) s -= 1;
-
     const moving = f !== 0 || s !== 0;
     if (moving) {
-      camera.getWorldDirection(moveForward);
-      moveForward.y = 0;
-      moveForward.normalize();
+      camera.getWorldDirection(moveForward); moveForward.y = 0; moveForward.normalize();
       moveRight.crossVectors(moveForward, upAxis).normalize();
       const speed = 1.6 * dt;
       rig.position.addScaledVector(moveForward, f * speed);
@@ -511,17 +486,15 @@ renderer.setAnimationLoop(() => {
       rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
       rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
     }
-
     const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
     idleHandL.set(-0.34, 0.95 + Math.sin(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 + swing);
     idleHandR.set( 0.34, 0.95 + Math.cos(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 - swing);
-    ctrlLeft.position.copy(idleHandL);
-    ctrlRight.position.copy(idleHandR);
+    ctrl0.position.copy(idleHandL);
+    ctrl1.position.copy(idleHandR);
     updateArm(armLeft, shoulderL, idleHandL);
     updateArm(armRight, shoulderR, idleHandR);
   }
 
-  // Clignotement terminal & néon
   const blink = Math.floor(t * 2) % 2;
   if (blink !== lastBlink) { lastBlink = blink; drawScreen(blink); }
   const flicker = Math.sin(t * 37) * Math.sin(t * 5.3) > 0.85 ? 0.25 : 1;
