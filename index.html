@@ -23,7 +23,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6<br>VR : Gâchette = Index · Latérale = Majeur · X/Y/A/B = Pouce<br>PC : Glisse pour regarder · ZQSD / WASD pour bouger</div>
+<div id="info">SECTEUR 6 · VR ONLY<br>Gâchette = Index · Latérale = Majeur · X/Y/A/B = Pouce<br>Mains au sol par défaut · Gravité active en l'air</div>
 <button id="xr-btn">[ ENTRER EN VR ]</button>
 
 <script type="module">
@@ -50,18 +50,17 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
 
-// --- Scène & Caméra ---
+// --- Scène & Rig VR ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(0, 1.15, 0);
 
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
 rig.add(camera);
 scene.add(rig);
 
-// --- Gestion WebXR optimisée Meta Quest 3S ---
+// --- Gestion WebXR (Meta Quest 3S) ---
 const xrBtn = document.getElementById('xr-btn');
 let currentSession = null;
 const hasPrevHand = { left: false, right: false };
@@ -87,7 +86,7 @@ xrBtn.addEventListener('click', async () => {
   }
   try {
     if (!('xr' in navigator) || !navigator.xr.requestSession) {
-      throw new Error('WebXR indisponible (vérifie HTTPS et le navigateur)');
+      throw new Error('WebXR indisponible (HTTPS + casque requis)');
     }
     const session = await navigator.xr.requestSession('immersive-vr', {
       requiredFeatures: ['local-floor']
@@ -100,15 +99,11 @@ xrBtn.addEventListener('click', async () => {
       rigVelocity.set(0, 0, 0);
       rig.position.set(0, 0, 0.6);
       rig.rotation.set(0, 0, 0);
-      camera.position.set(0, 1.15, 0);
-      camera.rotation.set(0, 0, 0);
     });
     verticalVelocity = 0;
     rigVelocity.set(0, 0, 0);
     rig.position.set(0, 0, 0.6);
     rig.rotation.set(0, 0, 0);
-    camera.position.set(0, 0, 0);
-    camera.rotation.set(0, 0, 0);
 
     await renderer.xr.setSession(session);
     currentSession = session;
@@ -326,7 +321,7 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- AVATAR STYLE MONKROT / GILLA ---
+// --- AVATAR STYLE MONKROT / GILLA (VR) ---
 const AVATAR_PRESETS = {
   gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
   monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
@@ -467,7 +462,6 @@ const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHan
 const handAnchors = { left: new THREE.Group(), right: new THREE.Group() };
 handAnchors.left.add(handNodes.left.group);
 handAnchors.right.add(handNodes.right.group);
-// Ancres en coordonnées monde pour éviter tout double décalage avec rig en VR
 scene.add(handAnchors.left, handAnchors.right);
 
 const tmpShoulderWorld = new THREE.Vector3();
@@ -518,12 +512,12 @@ const gripScale = new THREE.Vector3();
 
 const handRadius = 0.14;
 
-function setHandOnFloor(side, swingOffset = 0) {
+function setHandOnFloor(side) {
   const sign = side === 'left' ? -1 : 1;
   handAnchors[side].position.set(
     gorillaBody.position.x + sign * 0.36,
     handRadius * 0.5,
-    gorillaBody.position.z - 0.42 + swingOffset
+    gorillaBody.position.z - 0.42
   );
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
@@ -553,7 +547,6 @@ function syncXRControllers(frame) {
     gripMatrix.fromArray(pose.transform.matrix);
     gripMatrix.decompose(gripPos, gripQuat, gripScale);
 
-    // handAnchors est en monde : on applique directement le pose local-floor
     handAnchors[side].position.copy(gripPos);
     handAnchors[side].quaternion.copy(gripQuat);
     inputStates[side].connected = true;
@@ -592,7 +585,7 @@ function animateFingers(side) {
   h.middle.joint.rotation.x = -1.1 * st.squeeze;
 }
 
-// --- Locomotion + Gravité ---
+// --- Locomotion + Gravité VR ---
 const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const rigVelocity = new THREE.Vector3();
@@ -612,7 +605,6 @@ function isTouchingSurface(worldPos) {
 }
 
 function updateArmLocomotion(dt) {
-  if (!renderer.xr.isPresenting) return;
   let anyContact = false;
   let pushUpImpulse = 0;
 
@@ -668,25 +660,6 @@ function updateArmLocomotion(dt) {
   rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
 }
 
-// --- Souris / Clavier (PC) ---
-let yaw = 0, pitch = 0, drag = false;
-camera.rotation.order = 'YXZ';
-renderer.domElement.addEventListener('pointerdown', () => drag = true);
-addEventListener('pointerup', () => drag = false);
-addEventListener('pointermove', e => {
-  if (!drag || renderer.xr.isPresenting) return;
-  yaw += e.movementX * 0.004;
-  pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.004, -1.2, 1.2);
-  camera.rotation.set(pitch, yaw, 0);
-});
-
-const keys = new Set();
-addEventListener('keydown', e => keys.add(e.code));
-addEventListener('keyup', e => keys.delete(e.code));
-
-const moveForward = new THREE.Vector3();
-const moveRight = new THREE.Vector3();
-const upAxis = new THREE.Vector3(0, 1, 0);
 const xrCamPos = new THREE.Vector3();
 const xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
@@ -696,7 +669,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// --- Boucle de rendu ---
+// --- Boucle de rendu VR ---
 const clock = new THREE.Clock();
 let lastBlink = -1;
 
@@ -717,31 +690,9 @@ renderer.setAnimationLoop((time, frame) => {
     if (!inputStates.right.connected) setHandOnFloor('right');
     updateArmLocomotion(dt);
   } else {
-    let f = 0, s = 0;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) s += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) s -= 1;
-    const moving = f !== 0 || s !== 0;
-    if (moving) {
-      camera.getWorldDirection(moveForward); moveForward.y = 0; moveForward.normalize();
-      moveRight.crossVectors(moveForward, upAxis).normalize();
-      const speed = 1.6 * dt;
-      rig.position.addScaledVector(moveForward, f * speed);
-      rig.position.addScaledVector(moveRight, s * speed);
-      rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
-      rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
-    }
-
-    camera.getWorldPosition(xrCamPos);
-    gorillaBody.position.set(xrCamPos.x, xrCamPos.y, xrCamPos.z);
-    gorillaBody.rotation.y = camera.rotation.y;
-
-    const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
-    setHandOnFloor('left', swing);
-    setHandOnFloor('right', -swing);
-    inputStates.left.trigger = moving ? 0.5 : 0;
-    inputStates.right.trigger = moving ? 0.5 : 0;
+    gorillaBody.position.set(rig.position.x, 1.15, rig.position.z);
+    setHandOnFloor('left');
+    setHandOnFloor('right');
   }
 
   animateFingers('left');
