@@ -6,7 +6,7 @@
 <title>Secteur 6</title>
 <style>
   body { margin:0; overflow:hidden; background:#000; color:#d8d0b8; font-family:Courier New,monospace; touch-action:none; }
-  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; }
+  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; }
   #xr-btn {
     position:fixed; top:12px; right:12px;
     background:rgba(2,18,6,0.75); color:#4dff7a; border:1px solid #4dff7a;
@@ -23,7 +23,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6<br>Glisse pour regarder autour de toi</div>
+<div id="info">SECTEUR 6<br>Glisse pour regarder · ZQSD / WASD / Flèches pour bouger</div>
 <button id="xr-btn">[ ENTRER EN VR ]</button>
 
 <script type="module">
@@ -58,12 +58,10 @@ xrBtn.addEventListener('click', async () => {
       session.addEventListener('end', () => {
         currentSession = null;
         xrBtn.textContent = '[ ENTRER EN VR ]';
-        gorillaHead.visible = true;
       });
       await renderer.xr.setSession(session);
       currentSession = session;
       xrBtn.textContent = '[ QUITTER VR ]';
-      gorillaHead.visible = false;
     } catch (e) {
       console.warn('Erreur lancement VR:', e);
     }
@@ -100,13 +98,11 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
   const colorMap = canvasTex(size, size, (g, w, h) => {
     g.fillStyle = base;
     g.fillRect(0, 0, w, h);
-    // Grain fin
     for (let i = 0; i < 6500; i++) {
       const a = Math.random() * 0.14;
       g.fillStyle = Math.random() > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.35})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
-    // Rayures fines
     g.strokeStyle = 'rgba(220,225,220,0.08)';
     g.lineWidth = 1;
     for (let i = 0; i < 45; i++) {
@@ -116,7 +112,6 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
       g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60);
       g.stroke();
     }
-    // Coulures de rouille
     for (let i = 0; i < rust; i++) {
       const x = Math.random() * w, y = Math.random() * h;
       const len = 60 + Math.random() * 140;
@@ -127,7 +122,6 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
       g.fillStyle = gr;
       g.fillRect(x, y, 2 + Math.random() * 8, len);
     }
-    // Joints et rivets sur les bords si mur
     if (rust > 10) {
       g.strokeStyle = 'rgba(0,0,0,0.35)';
       g.lineWidth = 3;
@@ -355,12 +349,13 @@ const belly = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.30, 0.08, 2, 0.04), 
 belly.position.set(0, -0.38, -0.08);
 gorillaTorso.add(belly);
 
-// Tête (cachée en VR pour ne pas gêner la caméra)
+// Tête masquée en vue première personne (VR et navigateur) pour ne pas bloquer la caméra
 const gorillaHead = new THREE.Group();
 const skull = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.30, 0.28, 3, 0.08), gorillaFur);
 const face = new THREE.Mesh(new RoundedBoxGeometry(0.20, 0.16, 0.10, 2, 0.04), gorillaSkin);
 face.position.set(0, -0.02, -0.12);
 gorillaHead.add(skull, face);
+gorillaHead.visible = false;
 camera.add(gorillaHead);
 
 // Contrôleurs VR (Mains)
@@ -375,10 +370,8 @@ function makeGorillaHand() {
   hand.add(palm);
   return hand;
 }
-const handLeftMesh = makeGorillaHand();
-const handRightMesh = makeGorillaHand();
-ctrlLeft.add(handLeftMesh);
-ctrlRight.add(handRightMesh);
+ctrlLeft.add(makeGorillaHand());
+ctrlRight.add(makeGorillaHand());
 
 // Bras articulés reliant l'épaule à la main
 function makeArmMesh() {
@@ -432,9 +425,8 @@ function updateArmLocomotion(dt) {
     if (hasPrevHand[i]) {
       if (isTouchingCollider(currHandWorld[i])) {
         anyContact = true;
-        // Déplacement inverse de la main
         handDelta.subVectors(prevHandWorld[i], currHandWorld[i]);
-        handDelta.y = 0; // Garde le gorille au sol dans la camionnette
+        handDelta.y = 0;
         rig.position.add(handDelta);
         rigVelocity.copy(handDelta).divideScalar(Math.max(dt, 0.001));
       }
@@ -443,18 +435,16 @@ function updateArmLocomotion(dt) {
     hasPrevHand[i] = true;
   }
 
-  // Inertie / glisse quand on lâche
   if (!anyContact && rigVelocity.lengthSq() > 0.0001) {
     rig.position.addScaledVector(rigVelocity, dt);
     rigVelocity.multiplyScalar(Math.pow(0.08, dt));
   }
 
-  // Contraintes pour rester dans la camionnette
   rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
   rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
 }
 
-// --- Souris / doigt sur Chromebook ---
+// --- Souris / doigt + clavier sur navigateur / Chromebook ---
 let yaw = 0, pitch = 0, drag = false;
 camera.rotation.order = 'YXZ';
 const el = renderer.domElement;
@@ -466,6 +456,14 @@ addEventListener('pointermove', e => {
   pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.004, -1.2, 1.2);
   camera.rotation.set(pitch, yaw, 0);
 });
+
+const keys = new Set();
+addEventListener('keydown', e => keys.add(e.code));
+addEventListener('keyup', e => keys.delete(e.code));
+
+const moveForward = new THREE.Vector3();
+const moveRight = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0, 1, 0);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -489,14 +487,34 @@ renderer.setAnimationLoop(() => {
   gorillaTorso.position.set(camera.position.x, camera.position.y - 0.16, camera.position.z);
   gorillaTorso.rotation.y = camera.rotation.y;
 
-  // Mettre à jour les bras (VR ou pose par défaut sur Chromebook)
   if (renderer.xr.isPresenting) {
     updateArm(armLeft, shoulderL, ctrlLeft.position);
     updateArm(armRight, shoulderR, ctrlRight.position);
     updateArmLocomotion(dt);
   } else {
-    idleHandL.y = 0.95 + Math.sin(t * 1.8) * 0.03;
-    idleHandR.y = 0.95 + Math.cos(t * 1.8) * 0.03;
+    // Déplacement clavier (ZQSD / WASD / Flèches) dans le navigateur
+    let f = 0, s = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) s += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) s -= 1;
+
+    const moving = f !== 0 || s !== 0;
+    if (moving) {
+      camera.getWorldDirection(moveForward);
+      moveForward.y = 0;
+      moveForward.normalize();
+      moveRight.crossVectors(moveForward, upAxis).normalize();
+      const speed = 1.6 * dt;
+      rig.position.addScaledVector(moveForward, f * speed);
+      rig.position.addScaledVector(moveRight, s * speed);
+      rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
+      rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
+    }
+
+    const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
+    idleHandL.set(-0.34, 0.95 + Math.sin(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 + swing);
+    idleHandR.set( 0.34, 0.95 + Math.cos(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 - swing);
     ctrlLeft.position.copy(idleHandL);
     ctrlRight.position.copy(idleHandR);
     updateArm(armLeft, shoulderL, idleHandL);
