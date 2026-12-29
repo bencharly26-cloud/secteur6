@@ -6,7 +6,7 @@
 <title>Secteur 6</title>
 <style>
   body { margin:0; overflow:hidden; background:#000; color:#d8d0b8; font-family:Courier New,monospace; touch-action:none; }
-  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; }
+  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; max-width:70vw; }
   #xr-btn {
     position:fixed; top:12px; right:12px;
     background:rgba(2,18,6,0.85); color:#4dff7a; border:1px solid #4dff7a;
@@ -30,7 +30,17 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const infoEl = document.getElementById('info');
+const baseInfo = infoEl.innerHTML;
+function reportError(label, err) {
+  const msg = err?.message || String(err);
+  console.error(label, err);
+  infoEl.innerHTML = `${baseInfo}<br><span style="color:#ff6b6b">[${label}] ${msg}</span>`;
+}
+addEventListener('error', e => reportError('ERR', e.error || e.message));
+addEventListener('unhandledrejection', e => reportError('PROMISE', e.reason));
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.xr.enabled = true;
@@ -40,9 +50,21 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
 
+// --- Scène & Caméra ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020304);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
+camera.position.set(0, 1.6, 0);
+
+const rig = new THREE.Group();
+rig.position.set(0, 0, 0.6);
+rig.add(camera);
+scene.add(rig);
+
 // --- Gestion WebXR optimisée Meta Quest 3S ---
 const xrBtn = document.getElementById('xr-btn');
 let currentSession = null;
+const hasPrevHand = { left: false, right: false };
 
 if ('xr' in navigator) {
   navigator.xr.isSessionSupported('immersive-vr').then(supported => {
@@ -55,36 +77,35 @@ if ('xr' in navigator) {
 xrBtn.addEventListener('click', async () => {
   if (!currentSession) {
     try {
+      if (!('xr' in navigator)) throw new Error('WebXR indisponible sur ce navigateur');
       const session = await navigator.xr.requestSession('immersive-vr', {
-        requiredFeatures: ['local-floor'],
-        optionalFeatures: ['bounded-floor']
+        requiredFeatures: ['local-floor']
       });
       session.addEventListener('end', () => {
         currentSession = null;
         xrBtn.textContent = '[ ENTRER EN VR ]';
         hasPrevHand.left = hasPrevHand.right = false;
+        camera.position.set(0, 1.6, 0);
       });
+      rig.position.set(0, 0, 0.6);
+      rig.rotation.set(0, 0, 0);
+      camera.position.set(0, 0, 0);
+      camera.rotation.set(0, 0, 0);
+
       await renderer.xr.setSession(session);
       currentSession = session;
       xrBtn.textContent = '[ QUITTER VR ]';
     } catch (e) {
-      console.warn('Erreur lancement VR:', e);
+      reportError('VR', e);
     }
   } else {
-    currentSession.end();
+    try {
+      await currentSession.end();
+    } catch (e) {
+      reportError('VR_END', e);
+    }
   }
 });
-
-// --- Scène & Caméra ---
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x020304);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
-camera.position.y = 1.6;
-
-const rig = new THREE.Group();
-rig.position.set(0, 0, 0.6);
-rig.add(camera);
-scene.add(rig);
 
 // --- Textures PBR procédurales ---
 function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
@@ -491,7 +512,6 @@ function animateFingers(side) {
 // --- Locomotion par les bras (style Gorilla Tag) ---
 const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-const hasPrevHand = { left: false, right: false };
 const handRadius = 0.14;
 const rigVelocity = new THREE.Vector3();
 const handDelta = new THREE.Vector3();
@@ -558,6 +578,8 @@ addEventListener('keyup', e => keys.delete(e.code));
 const moveForward = new THREE.Vector3();
 const moveRight = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
+const xrCamPos = new THREE.Vector3();
+const xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -577,10 +599,13 @@ renderer.setAnimationLoop((time, frame) => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
-  gorillaTorso.position.set(camera.position.x, camera.position.y - 0.12, camera.position.z);
-  gorillaTorso.rotation.y = camera.rotation.y;
-
   if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    xrCam.getWorldPosition(xrCamPos);
+    xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
+    gorillaTorso.position.set(xrCamPos.x - rig.position.x, xrCamPos.y - rig.position.y - 0.12, xrCamPos.z - rig.position.z);
+    gorillaTorso.rotation.y = xrCamEuler.y;
+
     syncXRControllers(frame);
     animateFingers('left');
     animateFingers('right');
@@ -588,6 +613,9 @@ renderer.setAnimationLoop((time, frame) => {
     updateArm(arms.right, shoulderR, handAnchors.right.position);
     updateArmLocomotion(dt);
   } else {
+    gorillaTorso.position.set(camera.position.x, camera.position.y - 0.12, camera.position.z);
+    gorillaTorso.rotation.y = camera.rotation.y;
+
     let f = 0, s = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
