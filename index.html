@@ -54,7 +54,7 @@ document.body.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(0, 1.6, 0);
+camera.position.set(0, 1.15, 0);
 
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
@@ -101,7 +101,7 @@ xrBtn.addEventListener('click', async () => {
       currentSession = null;
       xrBtn.textContent = '[ ENTRER EN VR ]';
       hasPrevHand.left = hasPrevHand.right = false;
-      camera.position.set(0, 1.6, 0);
+      camera.position.set(0, 1.15, 0);
     });
     rig.position.set(0, 0, 0.6);
     rig.rotation.set(0, 0, 0);
@@ -340,7 +340,7 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- AVATAR STYLE MONKROT / GILLA (caméra dans la tête, tête invisible de l'intérieur) ---
+// --- AVATAR STYLE MONKROT / GILLA (caméra centrée dans la tête, tête invisible de l'intérieur) ---
 const AVATAR_PRESETS = {
   gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
   monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
@@ -363,10 +363,10 @@ const eyeMat = new THREE.MeshBasicMaterial({ color: 0x090a0c });
 const gorillaBody = new THREE.Group();
 rig.add(gorillaBody);
 
-// Torse compact sans jambes (forme capsule/poire)
+// Torse compact sans jambes sous l'axe des yeux (0,0,0 = centre de la tête)
 const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.45, 0.03);
-bodyGroup.rotation.x = 0.18;
+bodyGroup.position.set(0, -0.34, 0.04);
+bodyGroup.rotation.x = 0.16;
 gorillaBody.add(bodyGroup);
 
 const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.24, 10, 18), furMat);
@@ -379,8 +379,9 @@ chestPatch.scale.set(0.95, 1.15, 0.35);
 chestPatch.position.set(0, -0.02, -0.17);
 bodyGroup.add(chestPatch);
 
-// Tête calée sur la caméra, mais masquée en vue subjective (visible = false) pour ne jamais gêner l'intérieur
+// Tête calée exactement sur la caméra (0, 0, 0), masquée en vue subjective
 const headGroup = new THREE.Group();
+headGroup.position.set(0, 0, 0);
 headGroup.visible = false;
 gorillaBody.add(headGroup);
 
@@ -411,8 +412,8 @@ for (const s of [-1, 1]) {
 
 // Épaules & bras longs articulés (épaule -> coude -> main)
 const shoulders = {
-  left:  new THREE.Vector3(-0.31, -0.33, 0.02),
-  right: new THREE.Vector3( 0.31, -0.33, 0.02)
+  left:  new THREE.Vector3(-0.31, -0.24, 0.02),
+  right: new THREE.Vector3( 0.31, -0.24, 0.02)
 };
 
 for (const side of ['left', 'right']) {
@@ -757,22 +758,21 @@ renderer.setAnimationLoop((time, frame) => {
     xrCam.getWorldPosition(xrCamPos);
     xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
 
+    // Tête centrée exactement sur la caméra XR (0,0,0 en local de headGroup)
     gorillaBody.position.set(
       xrCamPos.x - rig.position.x,
-      Math.max(0.45, xrCamPos.y - rig.position.y - 0.12),
+      xrCamPos.y - rig.position.y,
       xrCamPos.z - rig.position.z
     );
     gorillaBody.rotation.y = xrCamEuler.y;
-    headGroup.position.set(0, 0.12, 0);
 
     syncXRControllers(frame);
     if (!inputStates.left.connected) setHandOnFloor('left');
     if (!inputStates.right.connected) setHandOnFloor('right');
     updateArmLocomotion(dt);
   } else {
-    gorillaBody.position.set(camera.position.x, Math.max(0.45, camera.position.y - 0.12), camera.position.z);
+    gorillaBody.position.set(camera.position.x, camera.position.y, camera.position.z);
     gorillaBody.rotation.y = camera.rotation.y;
-    headGroup.position.set(0, 0.12, 0);
 
     let f = 0, s = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
