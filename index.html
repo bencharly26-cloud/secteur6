@@ -11,7 +11,7 @@
     position:fixed; top:12px; right:12px;
     background:rgba(2,18,6,0.85); color:#4dff7a; border:1px solid #4dff7a;
     padding:8px 14px; font-family:Courier New,monospace; font-size:13px;
-    cursor:pointer; display:none; letter-spacing:1px; z-index:10;
+    cursor:pointer; display:block; letter-spacing:1px; z-index:10;
   }
   #xr-btn:hover { background:#4dff7a; color:#021206; }
 </style>
@@ -46,7 +46,9 @@ let currentSession = null;
 
 if ('xr' in navigator) {
   navigator.xr.isSessionSupported('immersive-vr').then(supported => {
-    if (supported) xrBtn.style.display = 'block';
+    xrBtn.style.display = supported ? 'block' : 'none';
+  }).catch(() => {
+    xrBtn.style.display = 'block';
   });
 }
 
@@ -349,23 +351,19 @@ function makeThreeFingerHand(side) {
   palm.castShadow = true;
   hand.add(palm);
 
-  // Pouce (boutons X/Y ou A/B)
   const thumb = makeFinger(0.085, 0.032, sign);
   thumb.pivot.position.set(sign * 0.068, 0.005, -0.02);
   thumb.pivot.rotation.z = sign * -0.75;
   hand.add(thumb.pivot);
 
-  // Index (gâchette principale)
   const index = makeFinger(0.095, 0.028, sign);
   index.pivot.position.set(sign * 0.028, -0.04, -0.035);
   hand.add(index.pivot);
 
-  // Majeur (languette latérale)
   const middle = makeFinger(0.10, 0.03, sign);
   middle.pivot.position.set(-sign * 0.022, -0.04, -0.025);
   hand.add(middle.pivot);
 
-  // Pastille de contact
   const indicator = new THREE.Mesh(
     new THREE.SphereGeometry(0.018, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0x222222 })
@@ -389,7 +387,6 @@ handAnchors.left.add(handNodes.left.group);
 handAnchors.right.add(handNodes.right.group);
 rig.add(handAnchors.left, handAnchors.right);
 
-// Bras longs et massifs reliant l'épaule à chaque main
 function makeArmMesh() {
   const geo = new THREE.CylinderGeometry(0.062, 0.078, 1, 12);
   geo.rotateX(Math.PI / 2);
@@ -418,7 +415,6 @@ function updateArm(armMesh, shoulderLocal, handPosLocal) {
 }
 
 // --- Lecture fiable des manettes gauche / droite + boutons ---
-const handFrames = new THREE.XRFrame ? null : null;
 const inputStates = {
   left: { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
   right: { connected: false, trigger: 0, squeeze: 0, thumb: 0 }
@@ -429,6 +425,7 @@ const gripPos = new THREE.Vector3();
 const gripQuat = new THREE.Quaternion();
 const gripScale = new THREE.Vector3();
 const rigInvMatrix = new THREE.Matrix4();
+const rigInvQuat = new THREE.Quaternion();
 
 function syncXRControllers(frame) {
   const session = renderer.xr.getSession();
@@ -440,6 +437,7 @@ function syncXRControllers(frame) {
 
   rig.updateMatrixWorld(true);
   rigInvMatrix.copy(rig.matrixWorld).invert();
+  rigInvQuat.setFromRotationMatrix(rigInvMatrix);
 
   for (const source of session.inputSources) {
     const side = source.handedness;
@@ -453,10 +451,8 @@ function syncXRControllers(frame) {
     gripMatrix.fromArray(pose.transform.matrix);
     gripMatrix.decompose(gripPos, gripQuat, gripScale);
 
-    // Convertir de l'espace XR vers l'espace local du rig
     gripPos.applyMatrix4(rigInvMatrix);
-    const rigQuat = new THREE.Quaternion().setFromRotationMatrix(rigInvMatrix);
-    gripQuat.premultiply(rigQuat);
+    gripQuat.premultiply(rigInvQuat);
 
     handAnchors[side].position.copy(gripPos);
     handAnchors[side].quaternion.copy(gripQuat);
@@ -478,18 +474,15 @@ function animateFingers(side) {
   const h = handNodes[side];
   const sign = side === 'left' ? -1 : 1;
 
-  // Pouce (X/Y ou A/B)
   const tCurl = st.thumb;
   h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.75, sign * -0.15, tCurl);
   h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(0, -0.7, tCurl);
   h.thumb.joint.rotation.x = -0.6 * tCurl;
 
-  // Index (gâchette)
   const iCurl = st.trigger;
   h.index.pivot.rotation.x = -1.25 * iCurl;
   h.index.joint.rotation.x = -1.1 * iCurl;
 
-  // Majeur (languette latérale)
   const mCurl = st.squeeze;
   h.middle.pivot.rotation.x = -1.3 * mCurl;
   h.middle.joint.rotation.x = -1.15 * mCurl;
