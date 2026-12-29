@@ -1,4 +1,593 @@
-// --- Pose au sol par défaut (par main) ---
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secteur 6</title>
+<style>
+  body { margin:0; overflow:hidden; background:#000; color:#d8d0b8; font-family:Courier New,monospace; touch-action:none; }
+  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; max-width:70vw; }
+  #xr-btn {
+    position:fixed; top:12px; right:12px;
+    background:rgba(2,18,6,0.85); color:#4dff7a; border:1px solid #4dff7a;
+    padding:8px 14px; font-family:Courier New,monospace; font-size:13px;
+    cursor:pointer; display:block; letter-spacing:1px; z-index:10;
+  }
+  #xr-btn:hover { background:#4dff7a; color:#021206; }
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="info">SECTEUR 6<br>VR : Gâchette = Index · Latérale = Majeur · X/Y/A/B = Pouce<br>PC : Glisse pour regarder · ZQSD / WASD pour bouger</div>
+<button id="xr-btn">[ ENTRER EN VR ]</button>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const infoEl = document.getElementById('info');
+const baseInfo = infoEl.innerHTML;
+function reportError(label, err) {
+  const msg = err?.message || String(err);
+  console.error(label, err);
+  infoEl.innerHTML = `${baseInfo}<br><span style="color:#ff6b6b">[${label}] ${msg}</span>`;
+}
+addEventListener('error', e => reportError('ERR', e.error || e.message));
+addEventListener('unhandledrejection', e => reportError('PROMISE', e.reason));
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.append(renderer.domElement);
+
+// --- Scène & Caméra ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020304);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
+camera.position.set(0, 1.6, 0);
+
+const rig = new THREE.Group();
+rig.position.set(0, 0, 0.6);
+rig.add(camera);
+scene.add(rig);
+
+// --- Micro -> ouverture de bouche (lip-sync) ---
+let micAnalyser = null;
+let micData = null;
+let mouthOpenSmooth = 0;
+
+async function enableMicLipSync() {
+  if (micAnalyser || !navigator.mediaDevices?.getUserMedia) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    micAnalyser = ctx.createAnalyser();
+    micAnalyser.fftSize = 256;
+    micData = new Uint8Array(micAnalyser.frequencyBinCount);
+    src.connect(micAnalyser);
+  } catch {
+    // Micro refusé ou indisponible : on garde la bouche fermée
+  }
+}
+
+// --- Gestion WebXR optimisée Meta Quest 3S ---
+const xrBtn = document.getElementById('xr-btn');
+let currentSession = null;
+const hasPrevHand = { left: false, right: false };
+
+if ('xr' in navigator) {
+  navigator.xr.isSessionSupported('immersive-vr').then(supported => {
+    xrBtn.style.display = supported ? 'block' : 'none';
+  }).catch(() => {
+    xrBtn.style.display = 'block';
+  });
+}
+
+xrBtn.addEventListener('click', async () => {
+  enableMicLipSync();
+  if (!currentSession) {
+    try {
+      if (!('xr' in navigator)) throw new Error('WebXR indisponible sur ce navigateur');
+      const session = await navigator.xr.requestSession('immersive-vr', {
+        requiredFeatures: ['local-floor']
+      });
+      session.addEventListener('end', () => {
+        currentSession = null;
+        xrBtn.textContent = '[ ENTRER EN VR ]';
+        hasPrevHand.left = hasPrevHand.right = false;
+        camera.position.set(0, 1.6, 0);
+      });
+      rig.position.set(0, 0, 0.6);
+      rig.rotation.set(0, 0, 0);
+      camera.position.set(0, 0, 0);
+      camera.rotation.set(0, 0, 0);
+
+      await renderer.xr.setSession(session);
+      currentSession = session;
+      xrBtn.textContent = '[ QUITTER VR ]';
+    } catch (e) {
+      reportError('VR', e);
+    }
+  } else {
+    try {
+      await currentSession.end();
+    } catch (e) {
+      reportError('VR_END', e);
+    }
+  }
+});
+
+// --- Textures PBR procédurales ---
+function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 8;
+  return t;
+}
+
+function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
+  const colorMap = canvasTex(size, size, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 6500; i++) {
+      const a = Math.random() * 0.14;
+      g.fillStyle = Math.random() > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.35})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3);
+    }
+    g.strokeStyle = 'rgba(220,225,220,0.08)'; g.lineWidth = 1;
+    for (let i = 0; i < 45; i++) {
+      const x = Math.random() * w, y = Math.random() * h;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60); g.stroke();
+    }
+    for (let i = 0; i < rust; i++) {
+      const x = Math.random() * w, y = Math.random() * h, len = 60 + Math.random() * 140;
+      const gr = g.createLinearGradient(x, y, x, y + len);
+      gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(0.5, 'rgba(90,38,14,0.35)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
+      g.fillStyle = gr; g.fillRect(x, y, 2 + Math.random() * 8, len);
+    }
+    if (rust > 10) {
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, h - 4);
+      g.fillStyle = 'rgba(25,28,26,0.7)';
+      for (let i = 24; i < w; i += 64) {
+        g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(i, h - 14, 3, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }, rx, ry, true);
+
+  const roughMap = canvasTex(size, size, (g, w, h) => {
+    g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) {
+      const v = 90 + Math.floor(Math.random() * 110);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 4, 4);
+    }
+  }, rx, ry, false);
+
+  const bumpMap = canvasTex(size, size, (g, w, h) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) {
+      const v = 100 + Math.floor(Math.random() * 55);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+    if (rust > 10) {
+      g.strokeStyle = '#303030'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
+      g.fillStyle = '#e0e0e0';
+      for (let i = 24; i < w; i += 64) {
+        g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(i, h - 14, 3, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }, rx, ry, false);
+
+  return { colorMap, roughMap, bumpMap };
+}
+
+function makeFloorMaps(rx = 2, ry = 4) {
+  const drawPattern = (g, w, h, stroke, bg, isBump = false) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5000; i++) {
+      const a = Math.random() * 0.14;
+      g.fillStyle = isBump ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+      g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
+    }
+    g.strokeStyle = stroke; g.lineWidth = 8; g.lineCap = 'round';
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const cx = x * 64 + 32, cy = y * 64 + 32, d = (x + y) % 2 ? 18 : -18;
+      g.beginPath(); g.moveTo(cx - 18, cy - d); g.lineTo(cx + 18, cy + d); g.stroke();
+    }
+  };
+  return {
+    colorMap: canvasTex(512, 512, (g, w, h) => drawPattern(g, w, h, '#7f8387', '#3f4245', false), rx, ry, true),
+    bumpMap:  canvasTex(512, 512, (g, w, h) => drawPattern(g, w, h, '#ffffff', '#606060', true), rx, ry, false),
+    roughMap: canvasTex(512, 512, (g, w, h) => drawPattern(g, w, h, '#404040', '#b5b5b5', true), rx, ry, false)
+  };
+}
+
+const mat = (color, rough = 0.7, metal = 0.1, maps = null, bumpScale = 0.015) =>
+  new THREE.MeshStandardMaterial({
+    color, roughness: rough, metalness: metal,
+    map: maps?.colorMap ?? null,
+    roughnessMap: maps?.roughMap ?? null,
+    bumpMap: maps?.bumpMap ?? null,
+    bumpScale: maps?.bumpMap ? bumpScale : 0
+  });
+
+const wall = mat(0xffffff, 0.72, 0.42, makeGrimeMaps('#59625c', 22, 2, 1, 512), 0.02);
+const floor = mat(0xffffff, 0.65, 0.65, makeFloorMaps(2, 4), 0.03);
+const dark = mat(0x222426, 0.5, 0.72);
+const wood = mat(0xffffff, 0.82, 0.0, makeGrimeMaps('#6a4a2e', 0, 1, 1, 256), 0.012);
+const beige = mat(0xffffff, 0.55, 0.05, makeGrimeMaps('#cfc3a0', 4, 1, 1, 256), 0.008);
+const beigeDark = mat(0x9d9275, 0.62);
+const black = mat(0x0c0c0c, 0.4);
+
+// --- Colliders ---
+const colliders = [];
+function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
+  const geo = r ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d);
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = o.receiveShadow = true;
+  parent.add(o);
+  if (isCollider) {
+    o.updateMatrixWorld(true);
+    colliders.push(new THREE.Box3().setFromObject(o));
+  }
+  return o;
+}
+
+// --- Camionnette ---
+box(2.5, 0.1, 5.1, floor, 0, -0.05, -0.5, 0, scene, true);
+box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, true);
+box(0.1, 2.3, 5, wall, -1.25, 1.15, -0.5, 0, scene, true);
+box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true);
+box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true);
+
+for (let z = -2.8; z <= 2; z += 0.8) {
+  box(0.06, 2.3, 0.08, dark, -1.18, 1.15, z);
+  box(0.06, 2.3, 0.08, dark, 1.18, 1.15, z);
+  box(2.4, 0.06, 0.08, dark, 0, 2.27, z);
+}
+
+for (const s of [-1, 1]) {
+  box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true);
+  box(0.05, 2.0, 0.05, dark, s * 0.15, 1.15, 1.98);
+  box(0.22, 0.05, 0.07, dark, s * 0.26, 1.1, 1.95);
+  box(0.45, 0.3, 0.02, new THREE.MeshBasicMaterial({ color: 0x0b1a26 }), s * 0.62, 1.65, 2.0);
+}
+
+// Bureau & PC
+box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true);
+for (const x of [-0.68, 0.68]) for (const z of [-2.9, -2.3]) box(0.07, 0.75, 0.07, dark, x, 0.38, z);
+
+box(0.56, 0.46, 0.14, beige, -0.1, 1.14, -2.55, 0.03);
+box(0.46, 0.38, 0.3, beige, -0.1, 1.14, -2.76, 0.06);
+box(0.2, 0.05, 0.2, beigeDark, -0.1, 0.84, -2.62, 0.02);
+box(0.47, 0.36, 0.02, black, -0.1, 1.16, -2.478);
+
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = 512; screenCanvas.height = 384;
+const sg = screenCanvas.getContext('2d');
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.43, 0.32),
+  new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false })
+);
+screen.position.set(-0.1, 1.16, -2.466);
+scene.add(screen);
+
+function drawScreen(cursor) {
+  sg.fillStyle = '#021206'; sg.fillRect(0, 0, 512, 384);
+  sg.fillStyle = '#4dff7a'; sg.font = 'bold 52px Courier New';
+  sg.fillText('SECTEUR 6', 40, 90);
+  sg.font = '28px Courier New';
+  sg.fillText('TERMINAL DU LABO', 40, 150);
+  sg.fillText('> VESTIAIRE (SKINS)', 40, 230);
+  sg.fillText('> ' + (cursor ? '_' : ''), 40, 280);
+  sg.fillStyle = 'rgba(0,0,0,.35)';
+  for (let y = 0; y < 384; y += 5) sg.fillRect(0, y, 512, 2);
+  screenTex.needsUpdate = true;
+}
+box(0.02, 0.012, 0.01, new THREE.MeshBasicMaterial({ color: 0x55ff66 }), 0.11, 0.945, -2.476);
+
+box(0.22, 0.48, 0.46, beige, 0.48, 1.055, -2.65, 0.015);
+for (const y of [1.23, 1.16]) box(0.16, 0.045, 0.01, beigeDark, 0.48, y, -2.416);
+box(0.11, 0.008, 0.012, black, 0.48, 1.16, -2.412);
+box(0.035, 0.035, 0.015, beigeDark, 0.48, 1.05, -2.415, 0.005);
+for (let i = 0; i < 5; i++) box(0.15, 0.006, 0.01, black, 0.48, 0.86 + i * 0.022, -2.418);
+box(0.52, 0.035, 0.2, beige, -0.1, 0.835, -2.34, 0.008);
+for (let r = 0; r < 5; r++) for (let c = 0; c < 14; c++)
+  box(0.028, 0.016, 0.028, beigeDark, -0.327 + c * 0.035, 0.858, -2.41 + r * 0.035);
+box(0.07, 0.035, 0.11, beige, 0.27, 0.833, -2.34, 0.017);
+const cable = new THREE.CatmullRomCurve3([
+  [0.27, 0.83, -2.4], [0.33, 0.82, -2.6], [0.3, 0.82, -2.85], [0.45, 0.9, -2.9]
+].map(p => new THREE.Vector3(...p)));
+scene.add(new THREE.Mesh(new THREE.TubeGeometry(cable, 30, 0.006), black));
+
+for (const [s, x, y, z] of [[0.6, -0.85, 0.3, -0.6], [0.45, -0.9, 0.825, -0.65], [0.55, 0.88, 0.275, 0.9]]) {
+  const crate = box(s, s, s, wood, x, y, z, 0.02, scene, false);
+  crate.rotation.y = Math.random() * 0.3;
+  crate.updateMatrixWorld(true);
+  colliders.push(new THREE.Box3().setFromObject(crate));
+}
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.8, 32), mat(0xb08a12, 0.5, 0.5));
+barrel.position.set(0.85, 0.4, -1.4);
+barrel.castShadow = barrel.receiveShadow = true;
+scene.add(barrel);
+barrel.updateMatrixWorld(true);
+colliders.push(new THREE.Box3().setFromObject(barrel));
+
+// --- Lumières ---
+scene.add(new THREE.HemisphereLight(0x55677a, 0x151008, 0.75));
+const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
+lamp.position.set(0, 2.1, 0);
+scene.add(lamp);
+const tube = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
+box(0.14, 0.04, 0.7, tube, 0, 2.27, 0.0).castShadow = false;
+
+const spot = new THREE.SpotLight(0xffe2b8, 9, 7, 0.75, 0.6);
+spot.position.set(0.3, 2.2, -1.3);
+spot.target.position.set(0, 0.8, -2.6);
+spot.castShadow = true;
+spot.shadow.mapSize.set(1024, 1024);
+spot.shadow.bias = -0.0005;
+scene.add(spot, spot.target);
+
+const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
+glow.position.set(-0.1, 1.15, -2.2);
+scene.add(glow);
+
+// --- AVATAR STYLE MONKROT / GILLA (base commune + tête interchangeable + bouche micro) ---
+const AVATAR_PRESETS = {
+  gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca, mouthInner: 0x2b1114 },
+  monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf, mouthInner: 0x241012 },
+  secteur6: { fur: 0x252a2e, belly: 0x9ea69e, face: 0xb7bfb7, mouthInner: 0x18261c }
+};
+const activePreset = AVATAR_PRESETS.gilla;
+
+function makeFurMat(hex, rx = 2, ry = 2) {
+  const maps = makeGrimeMaps('#ffffff', 0, rx, ry, 256);
+  const m = mat(hex, 0.9, 0.0, maps, 0.022);
+  m.color.setHex(hex);
+  return m;
+}
+
+const furMat = makeFurMat(activePreset.fur, 2, 2);
+const bellyMat = makeFurMat(activePreset.belly, 1, 1);
+const faceMat = mat(activePreset.face, 0.72, 0.02);
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0x090a0c });
+const mouthBgMat = new THREE.MeshBasicMaterial({ color: activePreset.mouthInner });
+
+const gorillaBody = new THREE.Group();
+rig.add(gorillaBody);
+
+const bodyGroup = new THREE.Group();
+bodyGroup.position.set(0, -0.45, 0.03);
+bodyGroup.rotation.x = 0.18;
+gorillaBody.add(bodyGroup);
+
+const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.24, 10, 18), furMat);
+torsoMesh.scale.set(1.18, 1.0, 0.88);
+torsoMesh.castShadow = torsoMesh.receiveShadow = true;
+bodyGroup.add(torsoMesh);
+
+const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bellyMat);
+chestPatch.scale.set(0.95, 1.15, 0.35);
+chestPatch.position.set(0, -0.02, -0.17);
+bodyGroup.add(chestPatch);
+
+const headGroup = new THREE.Group();
+headGroup.position.set(0, -0.13, -0.12);
+gorillaBody.add(headGroup);
+
+const skull = new THREE.Mesh(new THREE.SphereGeometry(0.155, 18, 16), furMat);
+skull.scale.set(1.02, 1.08, 1.0);
+skull.castShadow = true;
+headGroup.add(skull);
+
+for (const s of [-1, 1]) {
+  const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.028, 14), faceMat);
+  ear.rotation.z = Math.PI * 0.5;
+  ear.position.set(s * 0.155, 0.01, 0.01);
+  headGroup.add(ear);
+}
+
+const faceMask = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.17, 0.12, 3, 0.05), faceMat);
+faceMask.position.set(0, -0.025, -0.095);
+headGroup.add(faceMask);
+
+for (const s of [-1, 1]) {
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), eyeMat);
+  eye.position.set(s * 0.056, 0.028, -0.142);
+  headGroup.add(eye);
+  const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), eyeMat);
+  nostril.position.set(s * 0.022, -0.012, -0.156);
+  headGroup.add(nostril);
+}
+
+const mouthPivot = new THREE.Group();
+mouthPivot.position.set(0, -0.052, -0.148);
+headGroup.add(mouthPivot);
+
+const mouthCavity = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.055), mouthBgMat);
+mouthCavity.position.set(0, -0.024, -0.003);
+mouthCavity.rotation.y = Math.PI;
+mouthPivot.add(mouthCavity);
+
+const lowerJaw = new THREE.Mesh(new RoundedBoxGeometry(0.125, 0.032, 0.05, 2, 0.012), faceMat);
+lowerJaw.position.set(0, -0.042, 0.008);
+mouthPivot.add(lowerJaw);
+
+const shoulders = {
+  left:  new THREE.Vector3(-0.31, -0.33, 0.02),
+  right: new THREE.Vector3( 0.31, -0.33, 0.02)
+};
+
+for (const side of ['left', 'right']) {
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), furMat);
+  sh.position.copy(shoulders[side]);
+  sh.castShadow = true;
+  gorillaBody.add(sh);
+}
+
+function makeLimbSegment(rTop, rBot) {
+  const geo = new THREE.CylinderGeometry(rTop, rBot, 1, 12);
+  geo.translate(0, -0.5, 0);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, furMat);
+  mesh.castShadow = true;
+  rig.add(mesh);
+  return mesh;
+}
+
+const armSegments = {
+  left: {
+    upper: makeLimbSegment(0.092, 0.078),
+    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 10), furMat),
+    forearm: makeLimbSegment(0.074, 0.062)
+  },
+  right: {
+    upper: makeLimbSegment(0.092, 0.078),
+    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 10), furMat),
+    forearm: makeLimbSegment(0.074, 0.062)
+  }
+};
+armSegments.left.elbow.castShadow = armSegments.right.elbow.castShadow = true;
+rig.add(armSegments.left.elbow, armSegments.right.elbow);
+
+function makeFinger(length, thickness, sideSign) {
+  const pivot = new THREE.Group();
+  const seg1 = new THREE.Mesh(new RoundedBoxGeometry(thickness, length * 0.6, thickness, 2, 0.012), furMat);
+  seg1.position.set(0, -length * 0.3, 0);
+  seg1.castShadow = true;
+
+  const joint = new THREE.Group();
+  joint.position.set(0, -length * 0.58, 0);
+  const seg2 = new THREE.Mesh(new RoundedBoxGeometry(thickness * 0.9, length * 0.5, thickness * 0.9, 2, 0.01), furMat);
+  seg2.position.set(0, -length * 0.24, sideSign * 0.005);
+  seg2.castShadow = true;
+  joint.add(seg2);
+
+  pivot.add(seg1, joint);
+  return { pivot, joint };
+}
+
+function makeThreeFingerHand(side) {
+  const sign = side === 'left' ? -1 : 1;
+  const hand = new THREE.Group();
+
+  const palm = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.088, 0.14, 3, 0.03), furMat);
+  palm.castShadow = true;
+  hand.add(palm);
+
+  const thumb = makeFinger(0.092, 0.034, sign);
+  thumb.pivot.position.set(sign * 0.078, 0.005, -0.02);
+  thumb.pivot.rotation.z = sign * -0.75;
+  hand.add(thumb.pivot);
+
+  const index = makeFinger(0.102, 0.03, sign);
+  index.pivot.position.set(sign * 0.032, -0.042, -0.04);
+  hand.add(index.pivot);
+
+  const middle = makeFinger(0.108, 0.032, sign);
+  middle.pivot.position.set(-sign * 0.026, -0.042, -0.03);
+  hand.add(middle.pivot);
+
+  const indicator = new THREE.Mesh(
+    new THREE.SphereGeometry(0.018, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x222222 })
+  );
+  indicator.position.set(0, 0.06, 0);
+  hand.add(indicator);
+
+  return { group: hand, thumb, index, middle, indicator };
+}
+
+const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHand('right') };
+const handAnchors = { left: new THREE.Group(), right: new THREE.Group() };
+handAnchors.left.add(handNodes.left.group);
+handAnchors.right.add(handNodes.right.group);
+rig.add(handAnchors.left, handAnchors.right);
+
+const tmpShoulderWorld = new THREE.Vector3();
+const tmpHandWorld = new THREE.Vector3();
+const tmpElbowWorld = new THREE.Vector3();
+const tmpDir = new THREE.Vector3();
+const tmpOut = new THREE.Vector3();
+
+function alignSegment(mesh, aWorld, bWorld) {
+  rig.worldToLocal(mesh.position.copy(aWorld));
+  tmpDir.subVectors(bWorld, aWorld);
+  const len = Math.max(0.08, tmpDir.length());
+  mesh.scale.set(1, 1, len);
+  const targetLocal = rig.worldToLocal(tmpDir.copy(bWorld));
+  mesh.lookAt(targetLocal);
+}
+
+function updateArticulatedArm(side) {
+  const seg = armSegments[side];
+  const sign = side === 'left' ? -1 : 1;
+
+  gorillaBody.updateMatrixWorld(true);
+  handAnchors[side].updateMatrixWorld(true);
+
+  tmpShoulderWorld.copy(shoulders[side]);
+  gorillaBody.localToWorld(tmpShoulderWorld);
+  handAnchors[side].getWorldPosition(tmpHandWorld);
+
+  tmpElbowWorld.lerpVectors(tmpShoulderWorld, tmpHandWorld, 0.48);
+  tmpOut.set(sign * 0.22, 0.14, 0.16);
+  tmpElbowWorld.add(tmpOut);
+
+  alignSegment(seg.upper, tmpShoulderWorld, tmpElbowWorld);
+  rig.worldToLocal(seg.elbow.position.copy(tmpElbowWorld));
+  alignSegment(seg.forearm, tmpElbowWorld, tmpHandWorld);
+}
+
+function updateMouthLipSync(dt) {
+  let targetOpen = 0;
+  if (micAnalyser && micData) {
+    micAnalyser.getByteFrequencyData(micData);
+    let sum = 0;
+    for (let i = 0; i < micData.length; i++) sum += micData[i];
+    const avg = sum / (micData.length * 255);
+    targetOpen = THREE.MathUtils.clamp((avg - 0.04) * 5.5, 0, 1);
+  }
+  mouthOpenSmooth = THREE.MathUtils.lerp(mouthOpenSmooth, targetOpen, Math.min(1, dt * 18));
+  mouthPivot.scale.y = 0.2 + mouthOpenSmooth * 1.4;
+  lowerJaw.position.y = -0.042 - mouthOpenSmooth * 0.035;
+}
+
+// --- Manettes XR + pose au sol par défaut ---
+const inputStates = {
+  left:  { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
+  right: { connected: false, trigger: 0, squeeze: 0, thumb: 0 }
+};
+const prevConnected = { left: false, right: false };
+
+const gripMatrix = new THREE.Matrix4();
+const gripPos = new THREE.Vector3();
+const gripQuat = new THREE.Quaternion();
+const gripScale = new THREE.Vector3();
+const rigInvMatrix = new THREE.Matrix4();
+const rigInvQuat = new THREE.Quaternion();
+
+const handRadius = 0.14;
 const floorTargetWorld = new THREE.Vector3();
 const floorTargetLocal = new THREE.Vector3();
 
@@ -18,9 +607,6 @@ function setHandOnFloor(side, swingOffset = 0) {
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
 }
-
-// --- Lecture fiable des manettes + anti-saut à la connexion ---
-const prevConnected = { left: false, right: false };
 
 function syncXRControllers(frame) {
   const session = renderer.xr.getSession();
@@ -68,20 +654,47 @@ function syncXRControllers(frame) {
   }
 
   for (const side of ['left', 'right']) {
-    if (inputStates[side].connected && !prevConnected[side]) {
-      hasPrevHand[side] = false;
-    }
-    if (!inputStates[side].connected) {
+    if (!inputStates[side].connected || (inputStates[side].connected && !prevConnected[side])) {
       hasPrevHand[side] = false;
     }
     prevConnected[side] = inputStates[side].connected;
   }
 }
 
-// --- Locomotion + Gravité (style Gorilla Tag) ---
+function animateFingers(side) {
+  const st = inputStates[side];
+  const h = handNodes[side];
+  const sign = side === 'left' ? -1 : 1;
+
+  h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.75, sign * -0.15, st.thumb);
+  h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(0, -0.7, st.thumb);
+  h.thumb.joint.rotation.x = -0.6 * st.thumb;
+
+  h.index.pivot.rotation.x = -1.25 * st.trigger;
+  h.index.joint.rotation.x = -1.1 * st.trigger;
+
+  h.middle.pivot.rotation.x = -1.3 * st.squeeze;
+  h.middle.joint.rotation.x = -1.15 * st.squeeze;
+}
+
+// --- Locomotion + Gravité ---
+const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const rigVelocity = new THREE.Vector3();
+const handDelta = new THREE.Vector3();
+const testSphere = new THREE.Sphere();
 const gravity = 9.81;
 let verticalVelocity = 0;
 const maxJumpImpulse = 3.4;
+
+function isTouchingSurface(worldPos) {
+  if (worldPos.y <= handRadius) return true;
+  testSphere.set(worldPos, handRadius);
+  for (let i = 0; i < colliders.length; i++) {
+    if (colliders[i].intersectsSphere(testSphere)) return true;
+  }
+  return false;
+}
 
 function updateArmLocomotion(dt) {
   if (!renderer.xr.isPresenting) return;
@@ -101,15 +714,9 @@ function updateArmLocomotion(dt) {
     if (hasPrevHand[side] && touching) {
       anyContact = true;
       handDelta.subVectors(prevHandWorld[side], currHandWorld[side]);
-
-      // Déplacement horizontal par poussée/traction
-      const horizX = handDelta.x;
-      const horizZ = handDelta.z;
-      rig.position.x += horizX;
-      rig.position.z += horizZ;
-      rigVelocity.set(horizX, 0, horizZ).divideScalar(Math.max(dt, 0.001));
-
-      // Poussée vers le bas -> impulsion verticale (saut léger)
+      rig.position.x += handDelta.x;
+      rig.position.z += handDelta.z;
+      rigVelocity.set(handDelta.x, 0, handDelta.z).divideScalar(Math.max(dt, 0.001));
       if (handDelta.y < -0.015) {
         pushUpImpulse = Math.max(pushUpImpulse, Math.min(maxJumpImpulse, -handDelta.y * 28));
       }
@@ -118,14 +725,12 @@ function updateArmLocomotion(dt) {
     hasPrevHand[side] = true;
   }
 
-  // Inertie horizontale quand on lâche le contact
   if (!anyContact && rigVelocity.lengthSq() > 0.0001) {
     rig.position.x += rigVelocity.x * dt;
     rig.position.z += rigVelocity.z * dt;
     rigVelocity.multiplyScalar(Math.pow(0.08, dt));
   }
 
-  // Gravité : dès qu'on lève les mains (plus de contact), on tombe
   if (anyContact) {
     if (pushUpImpulse > 0) {
       verticalVelocity = Math.max(verticalVelocity, pushUpImpulse);
@@ -139,7 +744,6 @@ function updateArmLocomotion(dt) {
     rig.position.y += verticalVelocity * dt;
   }
 
-  // Sol de la camionnette
   if (rig.position.y <= 0) {
     rig.position.y = 0;
     if (verticalVelocity < 0) verticalVelocity = 0;
@@ -148,3 +752,99 @@ function updateArmLocomotion(dt) {
   rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
   rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
 }
+
+// --- Souris / Clavier (PC) ---
+let yaw = 0, pitch = 0, drag = false;
+camera.rotation.order = 'YXZ';
+renderer.domElement.addEventListener('pointerdown', () => drag = true);
+addEventListener('pointerup', () => drag = false);
+addEventListener('pointermove', e => {
+  if (!drag || renderer.xr.isPresenting) return;
+  yaw += e.movementX * 0.004;
+  pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.004, -1.2, 1.2);
+  camera.rotation.set(pitch, yaw, 0);
+});
+
+const keys = new Set();
+addEventListener('keydown', e => keys.add(e.code));
+addEventListener('keyup', e => keys.delete(e.code));
+
+const moveForward = new THREE.Vector3();
+const moveRight = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0, 1, 0);
+const xrCamPos = new THREE.Vector3();
+const xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// --- Boucle de rendu ---
+const clock = new THREE.Clock();
+let lastBlink = -1;
+
+renderer.setAnimationLoop((time, frame) => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  if (renderer.xr.isPresenting) {
+    const xrCam = renderer.xr.getCamera();
+    xrCam.getWorldPosition(xrCamPos);
+    xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
+    gorillaBody.position.set(
+      xrCamPos.x - rig.position.x,
+      Math.max(0.45, xrCamPos.y - rig.position.y - 0.12),
+      xrCamPos.z - rig.position.z
+    );
+    gorillaBody.rotation.y = xrCamEuler.y;
+
+    syncXRControllers(frame);
+    if (!inputStates.left.connected) setHandOnFloor('left');
+    if (!inputStates.right.connected) setHandOnFloor('right');
+    updateArmLocomotion(dt);
+  } else {
+    gorillaBody.position.set(camera.position.x, Math.max(0.45, camera.position.y - 0.12), camera.position.z);
+    gorillaBody.rotation.y = camera.rotation.y;
+
+    let f = 0, s = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) s += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) s -= 1;
+    const moving = f !== 0 || s !== 0;
+    if (moving) {
+      camera.getWorldDirection(moveForward); moveForward.y = 0; moveForward.normalize();
+      moveRight.crossVectors(moveForward, upAxis).normalize();
+      const speed = 1.6 * dt;
+      rig.position.addScaledVector(moveForward, f * speed);
+      rig.position.addScaledVector(moveRight, s * speed);
+      rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
+      rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
+    }
+
+    const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
+    setHandOnFloor('left', swing);
+    setHandOnFloor('right', -swing);
+    inputStates.left.trigger = moving ? 0.5 : 0;
+    inputStates.right.trigger = moving ? 0.5 : 0;
+  }
+
+  animateFingers('left');
+  animateFingers('right');
+  updateArticulatedArm('left');
+  updateArticulatedArm('right');
+  updateMouthLipSync(dt);
+
+  const blink = Math.floor(t * 2) % 2;
+  if (blink !== lastBlink) { lastBlink = blink; drawScreen(blink); }
+  const flicker = Math.sin(t * 37) * Math.sin(t * 5.3) > 0.85 ? 0.25 : 1;
+  lamp.intensity = 5 * flicker;
+  tube.color.setHex(0xfff0d0).multiplyScalar(flicker);
+
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
