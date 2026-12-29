@@ -61,70 +61,58 @@ rig.position.set(0, 0, 0.6);
 rig.add(camera);
 scene.add(rig);
 
-// --- Micro -> ouverture de bouche (lip-sync) ---
-let micAnalyser = null;
-let micData = null;
-let mouthOpenSmooth = 0;
-
-async function enableMicLipSync() {
-  if (micAnalyser || !navigator.mediaDevices?.getUserMedia) return;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = ctx.createMediaStreamSource(stream);
-    micAnalyser = ctx.createAnalyser();
-    micAnalyser.fftSize = 256;
-    micData = new Uint8Array(micAnalyser.frequencyBinCount);
-    src.connect(micAnalyser);
-  } catch {
-    // Micro refusé ou indisponible : on garde la bouche fermée
-  }
-}
-
 // --- Gestion WebXR optimisée Meta Quest 3S ---
 const xrBtn = document.getElementById('xr-btn');
 let currentSession = null;
 const hasPrevHand = { left: false, right: false };
 
-if ('xr' in navigator) {
-  navigator.xr.isSessionSupported('immersive-vr').then(supported => {
-    xrBtn.style.display = supported ? 'block' : 'none';
-  }).catch(() => {
-    xrBtn.style.display = 'block';
-  });
+async function refreshXRButton() {
+  if (!('xr' in navigator) || !navigator.xr.isSessionSupported) {
+    xrBtn.textContent = '[ VR NON SUPPORTÉE ]';
+    return;
+  }
+  try {
+    const ok = await navigator.xr.isSessionSupported('immersive-vr');
+    xrBtn.textContent = ok ? '[ ENTRER EN VR ]' : '[ VR INDISPONIBLE ]';
+  } catch {
+    xrBtn.textContent = '[ ENTRER EN VR ]';
+  }
 }
+refreshXRButton();
 
 xrBtn.addEventListener('click', async () => {
-  enableMicLipSync();
-  if (!currentSession) {
-    try {
-      if (!('xr' in navigator)) throw new Error('WebXR indisponible sur ce navigateur');
-      const session = await navigator.xr.requestSession('immersive-vr', {
-        requiredFeatures: ['local-floor']
-      });
-      session.addEventListener('end', () => {
-        currentSession = null;
-        xrBtn.textContent = '[ ENTRER EN VR ]';
-        hasPrevHand.left = hasPrevHand.right = false;
-        camera.position.set(0, 1.6, 0);
-      });
-      rig.position.set(0, 0, 0.6);
-      rig.rotation.set(0, 0, 0);
-      camera.position.set(0, 0, 0);
-      camera.rotation.set(0, 0, 0);
-
-      await renderer.xr.setSession(session);
-      currentSession = session;
-      xrBtn.textContent = '[ QUITTER VR ]';
-    } catch (e) {
-      reportError('VR', e);
-    }
-  } else {
+  if (currentSession) {
     try {
       await currentSession.end();
     } catch (e) {
       reportError('VR_END', e);
     }
+    return;
+  }
+
+  try {
+    if (!('xr' in navigator) || !navigator.xr.requestSession) {
+      throw new Error('WebXR indisponible (vérifie HTTPS et le navigateur)');
+    }
+    const session = await navigator.xr.requestSession('immersive-vr', {
+      requiredFeatures: ['local-floor']
+    });
+    session.addEventListener('end', () => {
+      currentSession = null;
+      xrBtn.textContent = '[ ENTRER EN VR ]';
+      hasPrevHand.left = hasPrevHand.right = false;
+      camera.position.set(0, 1.6, 0);
+    });
+    rig.position.set(0, 0, 0.6);
+    rig.rotation.set(0, 0, 0);
+    camera.position.set(0, 0, 0);
+    camera.rotation.set(0, 0, 0);
+
+    await renderer.xr.setSession(session);
+    currentSession = session;
+    xrBtn.textContent = '[ QUITTER VR ]';
+  } catch (e) {
+    reportError('VR', e);
   }
 });
 
@@ -352,11 +340,11 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- AVATAR STYLE MONKROT / GILLA (base commune + tête interchangeable + bouche micro) ---
+// --- AVATAR STYLE MONKROT / GILLA (caméra dans la tête, tête invisible de l'intérieur) ---
 const AVATAR_PRESETS = {
-  gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca, mouthInner: 0x2b1114 },
-  monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf, mouthInner: 0x241012 },
-  secteur6: { fur: 0x252a2e, belly: 0x9ea69e, face: 0xb7bfb7, mouthInner: 0x18261c }
+  gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
+  monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
+  secteur6: { fur: 0x252a2e, belly: 0x9ea69e, face: 0xb7bfb7 }
 };
 const activePreset = AVATAR_PRESETS.gilla;
 
@@ -371,11 +359,11 @@ const furMat = makeFurMat(activePreset.fur, 2, 2);
 const bellyMat = makeFurMat(activePreset.belly, 1, 1);
 const faceMat = mat(activePreset.face, 0.72, 0.02);
 const eyeMat = new THREE.MeshBasicMaterial({ color: 0x090a0c });
-const mouthBgMat = new THREE.MeshBasicMaterial({ color: activePreset.mouthInner });
 
 const gorillaBody = new THREE.Group();
 rig.add(gorillaBody);
 
+// Torse compact sans jambes (forme capsule/poire)
 const bodyGroup = new THREE.Group();
 bodyGroup.position.set(0, -0.45, 0.03);
 bodyGroup.rotation.x = 0.18;
@@ -391,8 +379,9 @@ chestPatch.scale.set(0.95, 1.15, 0.35);
 chestPatch.position.set(0, -0.02, -0.17);
 bodyGroup.add(chestPatch);
 
+// Tête calée sur la caméra, mais masquée en vue subjective (visible = false) pour ne jamais gêner l'intérieur
 const headGroup = new THREE.Group();
-headGroup.position.set(0, -0.13, -0.12);
+headGroup.visible = false;
 gorillaBody.add(headGroup);
 
 const skull = new THREE.Mesh(new THREE.SphereGeometry(0.155, 18, 16), furMat);
@@ -420,19 +409,7 @@ for (const s of [-1, 1]) {
   headGroup.add(nostril);
 }
 
-const mouthPivot = new THREE.Group();
-mouthPivot.position.set(0, -0.052, -0.148);
-headGroup.add(mouthPivot);
-
-const mouthCavity = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.055), mouthBgMat);
-mouthCavity.position.set(0, -0.024, -0.003);
-mouthCavity.rotation.y = Math.PI;
-mouthPivot.add(mouthCavity);
-
-const lowerJaw = new THREE.Mesh(new RoundedBoxGeometry(0.125, 0.032, 0.05, 2, 0.012), faceMat);
-lowerJaw.position.set(0, -0.042, 0.008);
-mouthPivot.add(lowerJaw);
-
+// Épaules & bras longs articulés (épaule -> coude -> main)
 const shoulders = {
   left:  new THREE.Vector3(-0.31, -0.33, 0.02),
   right: new THREE.Vector3( 0.31, -0.33, 0.02)
@@ -557,20 +534,6 @@ function updateArticulatedArm(side) {
   alignSegment(seg.upper, tmpShoulderWorld, tmpElbowWorld);
   rig.worldToLocal(seg.elbow.position.copy(tmpElbowWorld));
   alignSegment(seg.forearm, tmpElbowWorld, tmpHandWorld);
-}
-
-function updateMouthLipSync(dt) {
-  let targetOpen = 0;
-  if (micAnalyser && micData) {
-    micAnalyser.getByteFrequencyData(micData);
-    let sum = 0;
-    for (let i = 0; i < micData.length; i++) sum += micData[i];
-    const avg = sum / (micData.length * 255);
-    targetOpen = THREE.MathUtils.clamp((avg - 0.04) * 5.5, 0, 1);
-  }
-  mouthOpenSmooth = THREE.MathUtils.lerp(mouthOpenSmooth, targetOpen, Math.min(1, dt * 18));
-  mouthPivot.scale.y = 0.2 + mouthOpenSmooth * 1.4;
-  lowerJaw.position.y = -0.042 - mouthOpenSmooth * 0.035;
 }
 
 // --- Manettes XR + pose au sol par défaut ---
@@ -793,12 +756,14 @@ renderer.setAnimationLoop((time, frame) => {
     const xrCam = renderer.xr.getCamera();
     xrCam.getWorldPosition(xrCamPos);
     xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
+
     gorillaBody.position.set(
       xrCamPos.x - rig.position.x,
       Math.max(0.45, xrCamPos.y - rig.position.y - 0.12),
       xrCamPos.z - rig.position.z
     );
     gorillaBody.rotation.y = xrCamEuler.y;
+    headGroup.position.set(0, 0.12, 0);
 
     syncXRControllers(frame);
     if (!inputStates.left.connected) setHandOnFloor('left');
@@ -807,6 +772,7 @@ renderer.setAnimationLoop((time, frame) => {
   } else {
     gorillaBody.position.set(camera.position.x, Math.max(0.45, camera.position.y - 0.12), camera.position.z);
     gorillaBody.rotation.y = camera.rotation.y;
+    headGroup.position.set(0, 0.12, 0);
 
     let f = 0, s = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
@@ -835,7 +801,6 @@ renderer.setAnimationLoop((time, frame) => {
   animateFingers('right');
   updateArticulatedArm('left');
   updateArticulatedArm('right');
-  updateMouthLipSync(dt);
 
   const blink = Math.floor(t * 2) % 2;
   if (blink !== lastBlink) { lastBlink = blink; drawScreen(blink); }
