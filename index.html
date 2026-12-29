@@ -3,15 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Secteur 6</title>
+<title>Secteur 6 · VR Only</title>
 <style>
   body { margin:0; overflow:hidden; background:#000; color:#d8d0b8; font-family:Courier New,monospace; touch-action:none; }
-  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; max-width:70vw; }
+  canvas { display:none; }
+  body.xr-active canvas { display:block; }
+  #pc-block {
+    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px; padding:24px; text-align:center; background:#020304;
+  }
+  body.xr-active #pc-block { display:none; }
+  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; max-width:70vw; display:none; z-index:10; }
+  body.xr-active #info { display:block; }
   #xr-btn {
-    position:fixed; top:12px; right:12px;
-    background:rgba(2,18,6,0.85); color:#4dff7a; border:1px solid #4dff7a;
-    padding:8px 14px; font-family:Courier New,monospace; font-size:13px;
-    cursor:pointer; display:block; letter-spacing:1px; z-index:10;
+    background:rgba(2,18,6,0.9); color:#4dff7a; border:1px solid #4dff7a;
+    padding:10px 18px; font-family:Courier New,monospace; font-size:13px;
+    cursor:pointer; letter-spacing:1px; display:none;
   }
   #xr-btn:hover { background:#4dff7a; color:#021206; }
 </style>
@@ -23,22 +30,19 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Gâchette = Index · Latérale = Majeur · X/Y/A/B = Pouce<br>Mains au sol par défaut · Gravité active en l'air</div>
-<button id="xr-btn">[ ENTRER EN VR ]</button>
+<div id="info">SECTEUR 6 · VR ONLY<br>Chaîne : Main → Avant-bras → Coude → Bras → Épaule → Torse → Tête → Rig</div>
+<div id="pc-block">
+  <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
+  <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
+  <button id="xr-btn">[ ENTRER EN VR ]</button>
+</div>
 
 <script type="module">
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const infoEl = document.getElementById('info');
-const baseInfo = infoEl.innerHTML;
-function reportError(label, err) {
-  const msg = err?.message || String(err);
-  console.error(label, err);
-  infoEl.innerHTML = `${baseInfo}<br><span style="color:#ff6b6b">[${label}] ${msg}</span>`;
-}
-addEventListener('error', e => reportError('ERR', e.error || e.message));
-addEventListener('unhandledrejection', e => reportError('PROMISE', e.reason));
+const statusEl = document.getElementById('xr-status');
+const xrBtn = document.getElementById('xr-btn');
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
 renderer.setSize(innerWidth, innerHeight);
@@ -50,68 +54,24 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
 
-// --- Scène & Rig VR ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
 
+// --- CHAÎNE DE BASE : Rig -> Tête -> Torse -> Épaules -> Bras/Coude/Avant-bras -> Mains ---
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
-rig.add(camera);
 scene.add(rig);
 
-// --- Gestion WebXR (Meta Quest 3S) ---
-const xrBtn = document.getElementById('xr-btn');
+const headRig = new THREE.Group();
+headRig.add(camera);
+rig.add(headRig);
+
+const torsoRig = new THREE.Group();
+headRig.add(torsoRig);
+
 let currentSession = null;
 const hasPrevHand = { left: false, right: false };
-
-async function refreshXRButton() {
-  if (!('xr' in navigator) || !navigator.xr.isSessionSupported) {
-    xrBtn.textContent = '[ VR NON SUPPORTÉE ]';
-    return;
-  }
-  try {
-    const ok = await navigator.xr.isSessionSupported('immersive-vr');
-    xrBtn.textContent = ok ? '[ ENTRER EN VR ]' : '[ VR INDISPONIBLE ]';
-  } catch {
-    xrBtn.textContent = '[ ENTRER EN VR ]';
-  }
-}
-refreshXRButton();
-
-xrBtn.addEventListener('click', async () => {
-  if (currentSession) {
-    try { await currentSession.end(); } catch (e) { reportError('VR_END', e); }
-    return;
-  }
-  try {
-    if (!('xr' in navigator) || !navigator.xr.requestSession) {
-      throw new Error('WebXR indisponible (HTTPS + casque requis)');
-    }
-    const session = await navigator.xr.requestSession('immersive-vr', {
-      requiredFeatures: ['local-floor']
-    });
-    session.addEventListener('end', () => {
-      currentSession = null;
-      xrBtn.textContent = '[ ENTRER EN VR ]';
-      hasPrevHand.left = hasPrevHand.right = false;
-      verticalVelocity = 0;
-      rigVelocity.set(0, 0, 0);
-      rig.position.set(0, 0, 0.6);
-      rig.rotation.set(0, 0, 0);
-    });
-    verticalVelocity = 0;
-    rigVelocity.set(0, 0, 0);
-    rig.position.set(0, 0, 0.6);
-    rig.rotation.set(0, 0, 0);
-
-    await renderer.xr.setSession(session);
-    currentSession = session;
-    xrBtn.textContent = '[ QUITTER VR ]';
-  } catch (e) {
-    reportError('VR', e);
-  }
-});
 
 // --- Textures PBR procédurales ---
 function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
@@ -134,33 +94,20 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
       g.fillStyle = Math.random() > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.35})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 3, 2 + Math.random() * 3);
     }
-    g.strokeStyle = 'rgba(220,225,220,0.08)'; g.lineWidth = 1;
-    for (let i = 0; i < 45; i++) {
-      const x = Math.random() * w, y = Math.random() * h;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60); g.stroke();
-    }
     for (let i = 0; i < rust; i++) {
       const x = Math.random() * w, y = Math.random() * h, len = 60 + Math.random() * 140;
       const gr = g.createLinearGradient(x, y, x, y + len);
-      gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(0.5, 'rgba(90,38,14,0.35)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
+      gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
       g.fillStyle = gr; g.fillRect(x, y, 2 + Math.random() * 8, len);
     }
   }, rx, ry, true);
 
   const roughMap = canvasTex(size, size, (g, w, h) => {
     g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 4000; i++) {
-      const v = 90 + Math.floor(Math.random() * 110);
-      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 4, 4);
-    }
   }, rx, ry, false);
 
   const bumpMap = canvasTex(size, size, (g, w, h) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 4000; i++) {
-      const v = 100 + Math.floor(Math.random() * 55);
-      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-    }
   }, rx, ry, false);
 
   return { colorMap, roughMap, bumpMap };
@@ -169,11 +116,6 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
 function makeFloorMaps(rx = 2, ry = 4) {
   const drawPattern = (g, w, h, stroke, bg, isBump = false) => {
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 5000; i++) {
-      const a = Math.random() * 0.14;
-      g.fillStyle = isBump ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
-      g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
-    }
     g.strokeStyle = stroke; g.lineWidth = 8; g.lineCap = 'round';
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
       const cx = x * 64 + 32, cy = y * 64 + 32, d = (x + y) % 2 ? 18 : -18;
@@ -204,7 +146,7 @@ const beige = mat(0xffffff, 0.55, 0.05, makeGrimeMaps('#cfc3a0', 4, 1, 1, 256), 
 const beigeDark = mat(0x9d9275, 0.62);
 const black = mat(0x0c0c0c, 0.4);
 
-// --- Colliders ---
+// --- Colliders & Camionnette ---
 const colliders = [];
 function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
   const geo = r ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d);
@@ -219,44 +161,22 @@ function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
   return o;
 }
 
-// --- Camionnette ---
 box(2.5, 0.1, 5.1, floor, 0, -0.05, -0.5, 0, scene, true);
 box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, true);
 box(0.1, 2.3, 5, wall, -1.25, 1.15, -0.5, 0, scene, true);
 box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true);
 box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true);
+for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true);
 
-for (let z = -2.8; z <= 2; z += 0.8) {
-  box(0.06, 2.3, 0.08, dark, -1.18, 1.15, z);
-  box(0.06, 2.3, 0.08, dark, 1.18, 1.15, z);
-  box(2.4, 0.06, 0.08, dark, 0, 2.27, z);
-}
-
-for (const s of [-1, 1]) {
-  box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true);
-  box(0.05, 2.0, 0.05, dark, s * 0.15, 1.15, 1.98);
-  box(0.22, 0.05, 0.07, dark, s * 0.26, 1.1, 1.95);
-  box(0.45, 0.3, 0.02, new THREE.MeshBasicMaterial({ color: 0x0b1a26 }), s * 0.62, 1.65, 2.0);
-}
-
-// Bureau & PC
 box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true);
-for (const x of [-0.68, 0.68]) for (const z of [-2.9, -2.3]) box(0.07, 0.75, 0.07, dark, x, 0.38, z);
-
 box(0.56, 0.46, 0.14, beige, -0.1, 1.14, -2.55, 0.03);
-box(0.46, 0.38, 0.3, beige, -0.1, 1.14, -2.76, 0.06);
-box(0.2, 0.05, 0.2, beigeDark, -0.1, 0.84, -2.62, 0.02);
-box(0.47, 0.36, 0.02, black, -0.1, 1.16, -2.478);
 
 const screenCanvas = document.createElement('canvas');
 screenCanvas.width = 512; screenCanvas.height = 384;
 const sg = screenCanvas.getContext('2d');
 const screenTex = new THREE.CanvasTexture(screenCanvas);
 screenTex.colorSpace = THREE.SRGBColorSpace;
-const screen = new THREE.Mesh(
-  new THREE.PlaneGeometry(0.43, 0.32),
-  new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false })
-);
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.32), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
 screen.position.set(-0.1, 1.16, -2.466);
 scene.add(screen);
 
@@ -266,31 +186,12 @@ function drawScreen(cursor) {
   sg.fillText('SECTEUR 6', 40, 90);
   sg.font = '28px Courier New';
   sg.fillText('TERMINAL DU LABO', 40, 150);
-  sg.fillText('> VESTIAIRE (SKINS)', 40, 230);
-  sg.fillText('> ' + (cursor ? '_' : ''), 40, 280);
-  sg.fillStyle = 'rgba(0,0,0,.35)';
-  for (let y = 0; y < 384; y += 5) sg.fillRect(0, y, 512, 2);
+  sg.fillText('> ' + (cursor ? '_' : ''), 40, 230);
   screenTex.needsUpdate = true;
 }
-box(0.02, 0.012, 0.01, new THREE.MeshBasicMaterial({ color: 0x55ff66 }), 0.11, 0.945, -2.476);
-
-box(0.22, 0.48, 0.46, beige, 0.48, 1.055, -2.65, 0.015);
-for (const y of [1.23, 1.16]) box(0.16, 0.045, 0.01, beigeDark, 0.48, y, -2.416);
-box(0.11, 0.008, 0.012, black, 0.48, 1.16, -2.412);
-box(0.035, 0.035, 0.015, beigeDark, 0.48, 1.05, -2.415, 0.005);
-for (let i = 0; i < 5; i++) box(0.15, 0.006, 0.01, black, 0.48, 0.86 + i * 0.022, -2.418);
-box(0.52, 0.035, 0.2, beige, -0.1, 0.835, -2.34, 0.008);
-for (let r = 0; r < 5; r++) for (let c = 0; c < 14; c++)
-  box(0.028, 0.016, 0.028, beigeDark, -0.327 + c * 0.035, 0.858, -2.41 + r * 0.035);
-box(0.07, 0.035, 0.11, beige, 0.27, 0.833, -2.34, 0.017);
-const cable = new THREE.CatmullRomCurve3([
-  [0.27, 0.83, -2.4], [0.33, 0.82, -2.6], [0.3, 0.82, -2.85], [0.45, 0.9, -2.9]
-].map(p => new THREE.Vector3(...p)));
-scene.add(new THREE.Mesh(new THREE.TubeGeometry(cable, 30, 0.006), black));
 
 for (const [s, x, y, z] of [[0.6, -0.85, 0.3, -0.6], [0.45, -0.9, 0.825, -0.65], [0.55, 0.88, 0.275, 0.9]]) {
   const crate = box(s, s, s, wood, x, y, z, 0.02, scene, false);
-  crate.rotation.y = Math.random() * 0.3;
   crate.updateMatrixWorld(true);
   colliders.push(new THREE.Box3().setFromObject(crate));
 }
@@ -309,23 +210,11 @@ scene.add(lamp);
 const tube = new THREE.MeshBasicMaterial({ color: 0xfff0d0 });
 box(0.14, 0.04, 0.7, tube, 0, 2.27, 0.0).castShadow = false;
 
-const spot = new THREE.SpotLight(0xffe2b8, 9, 7, 0.75, 0.6);
-spot.position.set(0.3, 2.2, -1.3);
-spot.target.position.set(0, 0.8, -2.6);
-spot.castShadow = true;
-spot.shadow.mapSize.set(1024, 1024);
-spot.shadow.bias = -0.0005;
-scene.add(spot, spot.target);
-
-const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
-glow.position.set(-0.1, 1.15, -2.2);
-scene.add(glow);
-
-// --- AVATAR STYLE MONKROT / GILLA (VR) ---
+// --- AVATAR : Tête (invisible de l'intérieur) -> Torse -> Épaules -> Bras/Coude/Avant-bras -> Mains ---
 const AVATAR_PRESETS = {
-  gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
-  monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
-  secteur6: { fur: 0x252a2e, belly: 0x9ea69e, face: 0xb7bfb7 }
+  gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0 },
+  monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5 },
+  secteur6: { fur: 0x252a2e, belly: 0x9ea69e }
 };
 const activePreset = AVATAR_PRESETS.gilla;
 
@@ -335,17 +224,19 @@ function makeFurMat(hex, rx = 2, ry = 2) {
   m.color.setHex(hex);
   return m;
 }
-
 const furMat = makeFurMat(activePreset.fur, 2, 2);
 const bellyMat = makeFurMat(activePreset.belly, 1, 1);
 
-const gorillaBody = new THREE.Group();
-scene.add(gorillaBody);
+// Tête masquée en vue subjective (conservée dans la hiérarchie pour le repère)
+const headMeshGroup = new THREE.Group();
+headMeshGroup.visible = false;
+headRig.add(headMeshGroup);
 
+// Torse attaché à torsoRig (suit la tête avec un ressort tiré par les épaules)
 const bodyGroup = new THREE.Group();
 bodyGroup.position.set(0, -0.44, 0.08);
 bodyGroup.rotation.x = 0.14;
-gorillaBody.add(bodyGroup);
+torsoRig.add(bodyGroup);
 
 const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.22, 10, 18), furMat);
 torsoMesh.scale.set(1.15, 1.0, 0.85);
@@ -357,17 +248,21 @@ chestPatch.scale.set(0.92, 1.1, 0.3);
 chestPatch.position.set(0, -0.02, -0.15);
 bodyGroup.add(chestPatch);
 
-const shoulders = {
-  left:  new THREE.Vector3(-0.29, -0.32, 0.06),
-  right: new THREE.Vector3( 0.29, -0.32, 0.06)
+// Jointures d'épaules attachées au torse
+const shoulderPivots = {
+  left:  new THREE.Group(),
+  right: new THREE.Group()
 };
+shoulderPivots.left.position.set(-0.29, -0.32, 0.06);
+shoulderPivots.right.position.set( 0.29, -0.32, 0.06);
 for (const side of ['left', 'right']) {
-  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 14, 14), furMat);
-  sh.position.copy(shoulders[side]);
-  sh.castShadow = true;
-  gorillaBody.add(sh);
+  const shMesh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 14, 14), furMat);
+  shMesh.castShadow = true;
+  shoulderPivots[side].add(shMesh);
+  torsoRig.add(shoulderPivots[side]);
 }
 
+// Segments de chaîne : Bras (upper), Coude (elbow), Avant-bras (forearm)
 function makeArmSegment(radius) {
   const geo = new THREE.CapsuleGeometry(radius, 1, 6, 12);
   geo.translate(0, 0.5, 0);
@@ -377,25 +272,16 @@ function makeArmSegment(radius) {
   scene.add(mesh);
   return mesh;
 }
-
 const armSegments = {
-  left: {
-    upper: makeArmSegment(0.082),
-    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat),
-    forearm: makeArmSegment(0.068)
-  },
-  right: {
-    upper: makeArmSegment(0.082),
-    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat),
-    forearm: makeArmSegment(0.068)
-  }
+  left:  { upper: makeArmSegment(0.082), elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat), forearm: makeArmSegment(0.068) },
+  right: { upper: makeArmSegment(0.082), elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat), forearm: makeArmSegment(0.068) }
 };
 armSegments.left.elbow.castShadow = armSegments.right.elbow.castShadow = true;
 scene.add(armSegments.left.elbow, armSegments.right.elbow);
 
+// Mains organiques à 3 doigts
 function makeOrganicFinger(length, radius, sideSign) {
   const pivot = new THREE.Group();
-
   const seg1Len = length * 0.52;
   const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(radius, seg1Len, 5, 10), furMat);
   seg1.position.set(0, -(seg1Len * 0.5 + radius * 0.4), 0);
@@ -403,9 +289,7 @@ function makeOrganicFinger(length, radius, sideSign) {
 
   const joint = new THREE.Group();
   joint.position.set(0, -(seg1Len + radius * 0.6), 0);
-
-  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.98, 8, 8), furMat);
-  joint.add(knuckle);
+  joint.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 0.98, 8, 8), furMat));
 
   const seg2Len = length * 0.42;
   const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.86, seg2Len, 5, 10), furMat);
@@ -420,22 +304,12 @@ function makeOrganicFinger(length, radius, sideSign) {
 function makeThreeFingerHand(side) {
   const sign = side === 'left' ? -1 : 1;
   const hand = new THREE.Group();
-
   const palm = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 12), furMat);
-  palm.scale.set(1.18, 0.52, 1.25);
-  palm.castShadow = true;
-  hand.add(palm);
-
-  const wristPad = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), furMat);
-  wristPad.scale.set(1.05, 0.75, 0.9);
-  wristPad.position.set(0, 0.015, 0.055);
-  wristPad.castShadow = true;
-  hand.add(wristPad);
+  palm.scale.set(1.18, 0.52, 1.25); palm.castShadow = true; hand.add(palm);
 
   const thumb = makeOrganicFinger(0.078, 0.024, sign);
   thumb.pivot.position.set(sign * 0.074, -0.005, -0.015);
-  thumb.pivot.rotation.z = sign * -0.95;
-  thumb.pivot.rotation.x = -0.25;
+  thumb.pivot.rotation.set(-0.25, 0, sign * -0.95);
   hand.add(thumb.pivot);
 
   const index = makeOrganicFinger(0.092, 0.022, sign);
@@ -448,13 +322,9 @@ function makeThreeFingerHand(side) {
   middle.pivot.rotation.x = -0.24;
   hand.add(middle.pivot);
 
-  const indicator = new THREE.Mesh(
-    new THREE.SphereGeometry(0.014, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x222222 })
-  );
+  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), new THREE.MeshBasicMaterial({ color: 0x222222 }));
   indicator.position.set(0, 0.048, 0.01);
   hand.add(indicator);
-
   return { group: hand, thumb, index, middle, indicator };
 }
 
@@ -472,20 +342,18 @@ const tmpDir = new THREE.Vector3();
 function alignWorldCapsule(mesh, aWorld, bWorld) {
   mesh.position.copy(aWorld);
   tmpDir.subVectors(bWorld, aWorld);
-  const len = Math.max(0.05, tmpDir.length());
-  mesh.scale.set(1, 1, len);
+  mesh.scale.set(1, 1, Math.max(0.05, tmpDir.length()));
   mesh.lookAt(bWorld);
 }
 
-function updateArticulatedArm(side) {
+function updateArmChain(side) {
   const seg = armSegments[side];
   const sign = side === 'left' ? -1 : 1;
 
-  gorillaBody.updateMatrixWorld(true);
+  shoulderPivots[side].updateMatrixWorld(true);
   handAnchors[side].updateMatrixWorld(true);
 
-  tmpShoulderWorld.copy(shoulders[side]);
-  gorillaBody.localToWorld(tmpShoulderWorld);
+  shoulderPivots[side].getWorldPosition(tmpShoulderWorld);
   handAnchors[side].getWorldPosition(tmpHandWorld);
 
   tmpElbowWorld.lerpVectors(tmpShoulderWorld, tmpHandWorld, 0.5);
@@ -493,32 +361,24 @@ function updateArticulatedArm(side) {
   tmpElbowWorld.y += 0.08;
   tmpElbowWorld.z += 0.12;
 
+  shoulderPivots[side].lookAt(tmpElbowWorld);
   alignWorldCapsule(seg.upper, tmpShoulderWorld, tmpElbowWorld);
   seg.elbow.position.copy(tmpElbowWorld);
   alignWorldCapsule(seg.forearm, tmpElbowWorld, tmpHandWorld);
 }
 
-// --- Manettes XR + pose au sol par défaut ---
+// --- Manettes XR + Locomotion en chaîne ---
 const inputStates = {
   left:  { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
   right: { connected: false, trigger: 0, squeeze: 0, thumb: 0 }
 };
 const prevConnected = { left: false, right: false };
-
-const gripMatrix = new THREE.Matrix4();
-const gripPos = new THREE.Vector3();
-const gripQuat = new THREE.Quaternion();
-const gripScale = new THREE.Vector3();
-
+const gripMatrix = new THREE.Matrix4(), gripPos = new THREE.Vector3(), gripQuat = new THREE.Quaternion(), gripScale = new THREE.Vector3();
 const handRadius = 0.14;
 
 function setHandOnFloor(side) {
   const sign = side === 'left' ? -1 : 1;
-  handAnchors[side].position.set(
-    gorillaBody.position.x + sign * 0.36,
-    handRadius * 0.5,
-    gorillaBody.position.z - 0.42
-  );
+  handAnchors[side].position.set(rig.position.x + sign * 0.36, handRadius * 0.5, rig.position.z - 0.42);
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
 }
@@ -526,33 +386,26 @@ function setHandOnFloor(side) {
 function syncXRControllers(frame) {
   const session = renderer.xr.getSession();
   const refSpace = renderer.xr.getReferenceSpace();
-  inputStates.left.connected = false;
-  inputStates.right.connected = false;
-
+  inputStates.left.connected = inputStates.right.connected = false;
   if (!session || !refSpace || !frame) {
-    prevConnected.left = prevConnected.right = false;
-    hasPrevHand.left = hasPrevHand.right = false;
+    prevConnected.left = prevConnected.right = hasPrevHand.left = hasPrevHand.right = false;
     return;
   }
-
   for (const source of session.inputSources) {
     const side = source.handedness;
     if (side !== 'left' && side !== 'right') continue;
     const space = source.gripSpace || source.targetRaySpace;
     if (!space) continue;
-
     const pose = frame.getPose(space, refSpace);
     if (!pose) continue;
-
     gripMatrix.fromArray(pose.transform.matrix);
     gripMatrix.decompose(gripPos, gripQuat, gripScale);
-
     handAnchors[side].position.copy(gripPos);
     handAnchors[side].quaternion.copy(gripQuat);
     inputStates[side].connected = true;
 
     const gp = source.gamepad;
-    if (gp && gp.buttons) {
+    if (gp?.buttons) {
       inputStates[side].trigger = gp.buttons[0]?.value ?? 0;
       inputStates[side].squeeze = gp.buttons[1]?.value ?? 0;
       const b3 = gp.buttons[3]?.pressed || gp.buttons[3]?.touched ? 1 : 0;
@@ -560,60 +413,43 @@ function syncXRControllers(frame) {
       inputStates[side].thumb = Math.max(b3, b4);
     }
   }
-
   for (const side of ['left', 'right']) {
-    if (!inputStates[side].connected || (inputStates[side].connected && !prevConnected[side])) {
-      hasPrevHand[side] = false;
-    }
+    if (!inputStates[side].connected || !prevConnected[side]) hasPrevHand[side] = false;
     prevConnected[side] = inputStates[side].connected;
   }
 }
 
 function animateFingers(side) {
-  const st = inputStates[side];
-  const h = handNodes[side];
-  const sign = side === 'left' ? -1 : 1;
-
+  const st = inputStates[side], h = handNodes[side], sign = side === 'left' ? -1 : 1;
   h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.95, sign * -0.25, st.thumb);
   h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(-0.25, -0.85, st.thumb);
   h.thumb.joint.rotation.x = -0.65 * st.thumb;
-
   h.index.pivot.rotation.x = -0.22 - 1.05 * st.trigger;
   h.index.joint.rotation.x = -1.05 * st.trigger;
-
   h.middle.pivot.rotation.x = -0.24 - 1.1 * st.squeeze;
   h.middle.joint.rotation.x = -1.1 * st.squeeze;
 }
 
-// --- Locomotion + Gravité VR ---
 const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-const rigVelocity = new THREE.Vector3();
-const handDelta = new THREE.Vector3();
-const testSphere = new THREE.Sphere();
-const gravity = 9.81;
+const rigVelocity = new THREE.Vector3(), handDelta = new THREE.Vector3(), testSphere = new THREE.Sphere();
+const torsoPull = new THREE.Vector3();
+const gravity = 9.81, maxJumpImpulse = 3.4;
 let verticalVelocity = 0;
-const maxJumpImpulse = 3.4;
 
 function isTouchingSurface(worldPos) {
   if (worldPos.y <= handRadius) return true;
   testSphere.set(worldPos, handRadius);
-  for (let i = 0; i < colliders.length; i++) {
-    if (colliders[i].intersectsSphere(testSphere)) return true;
-  }
+  for (let i = 0; i < colliders.length; i++) if (colliders[i].intersectsSphere(testSphere)) return true;
   return false;
 }
 
-function updateArmLocomotion(dt) {
-  let anyContact = false;
-  let pushUpImpulse = 0;
+function updateChainLocomotion(dt) {
+  let anyContact = false, pushUpImpulse = 0;
+  torsoPull.set(0, 0, 0);
 
   for (const side of ['left', 'right']) {
-    if (!inputStates[side].connected) {
-      setHandOnFloor(side);
-      continue;
-    }
-
+    if (!inputStates[side].connected) { setHandOnFloor(side); continue; }
     handAnchors[side].getWorldPosition(currHandWorld[side]);
     const touching = isTouchingSurface(currHandWorld[side]);
     handNodes[side].indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
@@ -621,84 +457,55 @@ function updateArmLocomotion(dt) {
     if (hasPrevHand[side] && touching) {
       anyContact = true;
       handDelta.subVectors(prevHandWorld[side], currHandWorld[side]);
+      // Main -> Bras -> Épaule -> Torse (traction élastique)
+      torsoPull.addScaledVector(handDelta, 0.35);
       rig.position.x += handDelta.x;
       rig.position.z += handDelta.z;
       rigVelocity.set(handDelta.x, 0, handDelta.z).divideScalar(Math.max(dt, 0.001));
-      if (handDelta.y < -0.015) {
-        pushUpImpulse = Math.max(pushUpImpulse, Math.min(maxJumpImpulse, -handDelta.y * 28));
-      }
+      if (handDelta.y < -0.015) pushUpImpulse = Math.max(pushUpImpulse, Math.min(maxJumpImpulse, -handDelta.y * 28));
     }
     prevHandWorld[side].copy(currHandWorld[side]);
     hasPrevHand[side] = true;
   }
 
+  // Amortissement du torse vers la tête
+  torsoRig.position.add(torsoPull);
+  torsoRig.position.x = THREE.MathUtils.clamp(torsoRig.position.x, -0.14, 0.14);
+  torsoRig.position.y = THREE.MathUtils.clamp(torsoRig.position.y, -0.12, 0.08);
+  torsoRig.position.z = THREE.MathUtils.clamp(torsoRig.position.z, -0.14, 0.14);
+  torsoRig.position.lerp(new THREE.Vector3(0, 0, 0), Math.min(1, dt * 9));
+
   if (!anyContact && rigVelocity.lengthSq() > 0.0001) {
-    rig.position.x += rigVelocity.x * dt;
-    rig.position.z += rigVelocity.z * dt;
+    rig.position.x += rigVelocity.x * dt; rig.position.z += rigVelocity.z * dt;
     rigVelocity.multiplyScalar(Math.pow(0.08, dt));
   }
-
   if (anyContact) {
-    if (pushUpImpulse > 0) {
-      verticalVelocity = Math.max(verticalVelocity, pushUpImpulse);
-      rig.position.y += verticalVelocity * dt;
-    } else {
-      verticalVelocity = Math.min(0, verticalVelocity * 0.5);
-      rig.position.y = Math.max(0, rig.position.y + verticalVelocity * dt);
-    }
+    if (pushUpImpulse > 0) { verticalVelocity = Math.max(verticalVelocity, pushUpImpulse); rig.position.y += verticalVelocity * dt; }
+    else { verticalVelocity = Math.min(0, verticalVelocity * 0.5); rig.position.y = Math.max(0, rig.position.y + verticalVelocity * dt); }
   } else {
     verticalVelocity -= gravity * dt;
     rig.position.y += verticalVelocity * dt;
   }
-
-  if (rig.position.y <= 0) {
-    rig.position.y = 0;
-    if (verticalVelocity < 0) verticalVelocity = 0;
-  }
-
+  if (rig.position.y <= 0) { rig.position.y = 0; if (verticalVelocity < 0) verticalVelocity = 0; }
   rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
   rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
 }
 
-const xrCamPos = new THREE.Vector3();
-const xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
-
-// --- Boucle de rendu VR ---
 const clock = new THREE.Clock();
 let lastBlink = -1;
 
-renderer.setAnimationLoop((time, frame) => {
+function xrFrame(time, frame) {
+  if (!renderer.xr.isPresenting) return;
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
-  if (renderer.xr.isPresenting) {
-    const xrCam = renderer.xr.getCamera();
-    xrCam.getWorldPosition(xrCamPos);
-    xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
+  syncXRControllers(frame);
+  if (!inputStates.left.connected) setHandOnFloor('left');
+  if (!inputStates.right.connected) setHandOnFloor('right');
+  updateChainLocomotion(dt);
 
-    gorillaBody.position.set(xrCamPos.x, xrCamPos.y, xrCamPos.z);
-    gorillaBody.rotation.y = xrCamEuler.y;
-
-    syncXRControllers(frame);
-    if (!inputStates.left.connected) setHandOnFloor('left');
-    if (!inputStates.right.connected) setHandOnFloor('right');
-    updateArmLocomotion(dt);
-  } else {
-    gorillaBody.position.set(rig.position.x, 1.15, rig.position.z);
-    setHandOnFloor('left');
-    setHandOnFloor('right');
-  }
-
-  animateFingers('left');
-  animateFingers('right');
-  updateArticulatedArm('left');
-  updateArticulatedArm('right');
+  animateFingers('left'); animateFingers('right');
+  updateArmChain('left'); updateArmChain('right');
 
   const blink = Math.floor(t * 2) % 2;
   if (blink !== lastBlink) { lastBlink = blink; drawScreen(blink); }
@@ -707,6 +514,49 @@ renderer.setAnimationLoop((time, frame) => {
   tube.color.setHex(0xfff0d0).multiplyScalar(flicker);
 
   renderer.render(scene, camera);
+}
+
+async function initXR() {
+  if (!('xr' in navigator) || !navigator.xr.isSessionSupported) {
+    statusEl.textContent = 'WebXR indisponible sur cet appareil.';
+    return;
+  }
+  const ok = await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
+  if (!ok) {
+    statusEl.textContent = 'Casque VR non détecté (PC bloqué).';
+    return;
+  }
+  statusEl.textContent = 'Prêt pour Meta Quest 3S.';
+  xrBtn.style.display = 'inline-block';
+}
+initXR();
+
+xrBtn.addEventListener('click', async () => {
+  if (currentSession) { await currentSession.end(); return; }
+  const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
+  currentSession = session;
+  document.body.classList.add('xr-active');
+  xrBtn.textContent = '[ QUITTER VR ]';
+  rig.position.set(0, 0, 0.6); rig.rotation.set(0, 0, 0);
+  torsoRig.position.set(0, 0, 0);
+  verticalVelocity = 0; rigVelocity.set(0, 0, 0);
+  hasPrevHand.left = hasPrevHand.right = false;
+
+  renderer.setAnimationLoop(xrFrame);
+  await renderer.xr.setSession(session);
+
+  session.addEventListener('end', () => {
+    renderer.setAnimationLoop(null);
+    currentSession = null;
+    document.body.classList.remove('xr-active');
+    xrBtn.textContent = '[ ENTRER EN VR ]';
+  });
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
 });
 </script>
 </body>
