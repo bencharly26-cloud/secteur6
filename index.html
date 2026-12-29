@@ -82,14 +82,9 @@ refreshXRButton();
 
 xrBtn.addEventListener('click', async () => {
   if (currentSession) {
-    try {
-      await currentSession.end();
-    } catch (e) {
-      reportError('VR_END', e);
-    }
+    try { await currentSession.end(); } catch (e) { reportError('VR_END', e); }
     return;
   }
-
   try {
     if (!('xr' in navigator) || !navigator.xr.requestSession) {
       throw new Error('WebXR indisponible (vérifie HTTPS et le navigateur)');
@@ -148,14 +143,6 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
       gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(0.5, 'rgba(90,38,14,0.35)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
       g.fillStyle = gr; g.fillRect(x, y, 2 + Math.random() * 8, len);
     }
-    if (rust > 10) {
-      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, h - 4);
-      g.fillStyle = 'rgba(25,28,26,0.7)';
-      for (let i = 24; i < w; i += 64) {
-        g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
-        g.beginPath(); g.arc(i, h - 14, 3, 0, Math.PI * 2); g.fill();
-      }
-    }
   }, rx, ry, true);
 
   const roughMap = canvasTex(size, size, (g, w, h) => {
@@ -171,14 +158,6 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 512) {
     for (let i = 0; i < 4000; i++) {
       const v = 100 + Math.floor(Math.random() * 55);
       g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
-    }
-    if (rust > 10) {
-      g.strokeStyle = '#303030'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4);
-      g.fillStyle = '#e0e0e0';
-      for (let i = 24; i < w; i += 64) {
-        g.beginPath(); g.arc(i, 14, 3, 0, Math.PI * 2); g.fill();
-        g.beginPath(); g.arc(i, h - 14, 3, 0, Math.PI * 2); g.fill();
-      }
     }
   }, rx, ry, false);
 
@@ -340,7 +319,7 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- AVATAR STYLE MONKROT / GILLA (caméra centrée dans la tête, tête invisible de l'intérieur) ---
+// --- AVATAR STYLE MONKROT / GILLA (mains organiques sculptées, bras continus, tête cachée en 1re personne) ---
 const AVATAR_PRESETS = {
   gilla:    { fur: 0x2f7d24, belly: 0xb7bcc0, face: 0xc2c6ca },
   monkrot:  { fur: 0x163f9e, belly: 0xd9e8b5, face: 0xdce8bf },
@@ -357,107 +336,79 @@ function makeFurMat(hex, rx = 2, ry = 2) {
 
 const furMat = makeFurMat(activePreset.fur, 2, 2);
 const bellyMat = makeFurMat(activePreset.belly, 1, 1);
-const faceMat = mat(activePreset.face, 0.72, 0.02);
-const eyeMat = new THREE.MeshBasicMaterial({ color: 0x090a0c });
 
 const gorillaBody = new THREE.Group();
 rig.add(gorillaBody);
 
-// Torse compact sans jambes sous l'axe des yeux (0,0,0 = centre de la tête)
 const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.34, 0.04);
-bodyGroup.rotation.x = 0.16;
+bodyGroup.position.set(0, -0.44, 0.08);
+bodyGroup.rotation.x = 0.14;
 gorillaBody.add(bodyGroup);
 
-const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.24, 10, 18), furMat);
-torsoMesh.scale.set(1.18, 1.0, 0.88);
+const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.22, 10, 18), furMat);
+torsoMesh.scale.set(1.15, 1.0, 0.85);
 torsoMesh.castShadow = torsoMesh.receiveShadow = true;
 bodyGroup.add(torsoMesh);
 
-const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), bellyMat);
-chestPatch.scale.set(0.95, 1.15, 0.35);
-chestPatch.position.set(0, -0.02, -0.17);
+const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 14), bellyMat);
+chestPatch.scale.set(0.92, 1.1, 0.3);
+chestPatch.position.set(0, -0.02, -0.15);
 bodyGroup.add(chestPatch);
 
-// Tête calée exactement sur la caméra (0, 0, 0), masquée en vue subjective
-const headGroup = new THREE.Group();
-headGroup.position.set(0, 0, 0);
-headGroup.visible = false;
-gorillaBody.add(headGroup);
-
-const skull = new THREE.Mesh(new THREE.SphereGeometry(0.155, 18, 16), furMat);
-skull.scale.set(1.02, 1.08, 1.0);
-skull.castShadow = true;
-headGroup.add(skull);
-
-for (const s of [-1, 1]) {
-  const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.028, 14), faceMat);
-  ear.rotation.z = Math.PI * 0.5;
-  ear.position.set(s * 0.155, 0.01, 0.01);
-  headGroup.add(ear);
-}
-
-const faceMask = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.17, 0.12, 3, 0.05), faceMat);
-faceMask.position.set(0, -0.025, -0.095);
-headGroup.add(faceMask);
-
-for (const s of [-1, 1]) {
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 12), eyeMat);
-  eye.position.set(s * 0.056, 0.028, -0.142);
-  headGroup.add(eye);
-  const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), eyeMat);
-  nostril.position.set(s * 0.022, -0.012, -0.156);
-  headGroup.add(nostril);
-}
-
-// Épaules & bras longs articulés (épaule -> coude -> main)
 const shoulders = {
-  left:  new THREE.Vector3(-0.31, -0.24, 0.02),
-  right: new THREE.Vector3( 0.31, -0.24, 0.02)
+  left:  new THREE.Vector3(-0.29, -0.32, 0.06),
+  right: new THREE.Vector3( 0.29, -0.32, 0.06)
 };
-
 for (const side of ['left', 'right']) {
-  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 14), furMat);
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 14, 14), furMat);
   sh.position.copy(shoulders[side]);
   sh.castShadow = true;
   gorillaBody.add(sh);
 }
 
-function makeLimbSegment(rTop, rBot) {
-  const geo = new THREE.CylinderGeometry(rTop, rBot, 1, 12);
-  geo.translate(0, -0.5, 0);
-  geo.rotateX(-Math.PI / 2);
+function makeArmSegment(radius) {
+  const geo = new THREE.CapsuleGeometry(radius, 1, 6, 12);
+  geo.translate(0, 0.5, 0);
+  geo.rotateX(Math.PI * 0.5);
   const mesh = new THREE.Mesh(geo, furMat);
   mesh.castShadow = true;
-  rig.add(mesh);
+  scene.add(mesh);
   return mesh;
 }
 
 const armSegments = {
   left: {
-    upper: makeLimbSegment(0.092, 0.078),
-    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 10), furMat),
-    forearm: makeLimbSegment(0.074, 0.062)
+    upper: makeArmSegment(0.082),
+    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat),
+    forearm: makeArmSegment(0.068)
   },
   right: {
-    upper: makeLimbSegment(0.092, 0.078),
-    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.076, 10, 10), furMat),
-    forearm: makeLimbSegment(0.074, 0.062)
+    upper: makeArmSegment(0.082),
+    elbow: new THREE.Mesh(new THREE.SphereGeometry(0.084, 12, 12), furMat),
+    forearm: makeArmSegment(0.068)
   }
 };
 armSegments.left.elbow.castShadow = armSegments.right.elbow.castShadow = true;
-rig.add(armSegments.left.elbow, armSegments.right.elbow);
+scene.add(armSegments.left.elbow, armSegments.right.elbow);
 
-function makeFinger(length, thickness, sideSign) {
+// Doigt organique (capsules arrondies + articulation sans trou)
+function makeOrganicFinger(length, radius, sideSign) {
   const pivot = new THREE.Group();
-  const seg1 = new THREE.Mesh(new RoundedBoxGeometry(thickness, length * 0.6, thickness, 2, 0.012), furMat);
-  seg1.position.set(0, -length * 0.3, 0);
+
+  const seg1Len = length * 0.52;
+  const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(radius, seg1Len, 5, 10), furMat);
+  seg1.position.set(0, -(seg1Len * 0.5 + radius * 0.4), 0);
   seg1.castShadow = true;
 
   const joint = new THREE.Group();
-  joint.position.set(0, -length * 0.58, 0);
-  const seg2 = new THREE.Mesh(new RoundedBoxGeometry(thickness * 0.9, length * 0.5, thickness * 0.9, 2, 0.01), furMat);
-  seg2.position.set(0, -length * 0.24, sideSign * 0.005);
+  joint.position.set(0, -(seg1Len + radius * 0.6), 0);
+
+  const knuckle = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.98, 8, 8), furMat);
+  joint.add(knuckle);
+
+  const seg2Len = length * 0.42;
+  const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.86, seg2Len, 5, 10), furMat);
+  seg2.position.set(sideSign * 0.004, -(seg2Len * 0.5 + radius * 0.5), 0);
   seg2.castShadow = true;
   joint.add(seg2);
 
@@ -465,32 +416,43 @@ function makeFinger(length, thickness, sideSign) {
   return { pivot, joint };
 }
 
+// Vraie main de gorille à 3 doigts (paume sculptée + pouce opposable + index + majeur)
 function makeThreeFingerHand(side) {
   const sign = side === 'left' ? -1 : 1;
   const hand = new THREE.Group();
 
-  const palm = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.088, 0.14, 3, 0.03), furMat);
+  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 12), furMat);
+  palm.scale.set(1.18, 0.52, 1.25);
   palm.castShadow = true;
   hand.add(palm);
 
-  const thumb = makeFinger(0.092, 0.034, sign);
-  thumb.pivot.position.set(sign * 0.078, 0.005, -0.02);
-  thumb.pivot.rotation.z = sign * -0.75;
+  const wristPad = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), furMat);
+  wristPad.scale.set(1.05, 0.75, 0.9);
+  wristPad.position.set(0, 0.015, 0.055);
+  wristPad.castShadow = true;
+  hand.add(wristPad);
+
+  const thumb = makeOrganicFinger(0.078, 0.024, sign);
+  thumb.pivot.position.set(sign * 0.074, -0.005, -0.015);
+  thumb.pivot.rotation.z = sign * -0.95;
+  thumb.pivot.rotation.x = -0.25;
   hand.add(thumb.pivot);
 
-  const index = makeFinger(0.102, 0.03, sign);
-  index.pivot.position.set(sign * 0.032, -0.042, -0.04);
+  const index = makeOrganicFinger(0.092, 0.022, sign);
+  index.pivot.position.set(sign * 0.036, -0.022, -0.068);
+  index.pivot.rotation.x = -0.22;
   hand.add(index.pivot);
 
-  const middle = makeFinger(0.108, 0.032, sign);
-  middle.pivot.position.set(-sign * 0.026, -0.042, -0.03);
+  const middle = makeOrganicFinger(0.098, 0.023, sign);
+  middle.pivot.position.set(-sign * 0.022, -0.022, -0.064);
+  middle.pivot.rotation.x = -0.24;
   hand.add(middle.pivot);
 
   const indicator = new THREE.Mesh(
-    new THREE.SphereGeometry(0.018, 8, 8),
+    new THREE.SphereGeometry(0.014, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0x222222 })
   );
-  indicator.position.set(0, 0.06, 0);
+  indicator.position.set(0, 0.048, 0.01);
   hand.add(indicator);
 
   return { group: hand, thumb, index, middle, indicator };
@@ -506,15 +468,13 @@ const tmpShoulderWorld = new THREE.Vector3();
 const tmpHandWorld = new THREE.Vector3();
 const tmpElbowWorld = new THREE.Vector3();
 const tmpDir = new THREE.Vector3();
-const tmpOut = new THREE.Vector3();
 
-function alignSegment(mesh, aWorld, bWorld) {
-  rig.worldToLocal(mesh.position.copy(aWorld));
+function alignWorldCapsule(mesh, aWorld, bWorld) {
+  mesh.position.copy(aWorld);
   tmpDir.subVectors(bWorld, aWorld);
-  const len = Math.max(0.08, tmpDir.length());
+  const len = Math.max(0.05, tmpDir.length());
   mesh.scale.set(1, 1, len);
-  const targetLocal = rig.worldToLocal(tmpDir.copy(bWorld));
-  mesh.lookAt(targetLocal);
+  mesh.lookAt(bWorld);
 }
 
 function updateArticulatedArm(side) {
@@ -528,13 +488,14 @@ function updateArticulatedArm(side) {
   gorillaBody.localToWorld(tmpShoulderWorld);
   handAnchors[side].getWorldPosition(tmpHandWorld);
 
-  tmpElbowWorld.lerpVectors(tmpShoulderWorld, tmpHandWorld, 0.48);
-  tmpOut.set(sign * 0.22, 0.14, 0.16);
-  tmpElbowWorld.add(tmpOut);
+  tmpElbowWorld.lerpVectors(tmpShoulderWorld, tmpHandWorld, 0.5);
+  tmpElbowWorld.x += sign * 0.14;
+  tmpElbowWorld.y += 0.08;
+  tmpElbowWorld.z += 0.12;
 
-  alignSegment(seg.upper, tmpShoulderWorld, tmpElbowWorld);
-  rig.worldToLocal(seg.elbow.position.copy(tmpElbowWorld));
-  alignSegment(seg.forearm, tmpElbowWorld, tmpHandWorld);
+  alignWorldCapsule(seg.upper, tmpShoulderWorld, tmpElbowWorld);
+  seg.elbow.position.copy(tmpElbowWorld);
+  alignWorldCapsule(seg.forearm, tmpElbowWorld, tmpHandWorld);
 }
 
 // --- Manettes XR + pose au sol par défaut ---
@@ -630,15 +591,15 @@ function animateFingers(side) {
   const h = handNodes[side];
   const sign = side === 'left' ? -1 : 1;
 
-  h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.75, sign * -0.15, st.thumb);
-  h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(0, -0.7, st.thumb);
-  h.thumb.joint.rotation.x = -0.6 * st.thumb;
+  h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.95, sign * -0.25, st.thumb);
+  h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(-0.25, -0.85, st.thumb);
+  h.thumb.joint.rotation.x = -0.65 * st.thumb;
 
-  h.index.pivot.rotation.x = -1.25 * st.trigger;
-  h.index.joint.rotation.x = -1.1 * st.trigger;
+  h.index.pivot.rotation.x = -0.22 - 1.05 * st.trigger;
+  h.index.joint.rotation.x = -1.05 * st.trigger;
 
-  h.middle.pivot.rotation.x = -1.3 * st.squeeze;
-  h.middle.joint.rotation.x = -1.15 * st.squeeze;
+  h.middle.pivot.rotation.x = -0.24 - 1.1 * st.squeeze;
+  h.middle.joint.rotation.x = -1.1 * st.squeeze;
 }
 
 // --- Locomotion + Gravité ---
@@ -758,7 +719,6 @@ renderer.setAnimationLoop((time, frame) => {
     xrCam.getWorldPosition(xrCamPos);
     xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
 
-    // Tête centrée exactement sur la caméra XR (0,0,0 en local de headGroup)
     gorillaBody.position.set(
       xrCamPos.x - rig.position.x,
       xrCamPos.y - rig.position.y,
