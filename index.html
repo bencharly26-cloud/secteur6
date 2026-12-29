@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secteur 6</title>
+<style>
+body{margin:0;overflow:hidden;background:#000;color:#d8d0b8;font-family:Courier New,monospace;touch-action:none}
+#info{position:fixed;top:12px;left:12px;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="info">SECTEUR 6<br>Glisse pour regarder autour de toi</div>
+<script type="module">
+import * as THREE from 'three';
+import {VRButton} from 'three/addons/webxr/VRButton.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.xr.enabled = true;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.append(renderer.domElement, VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020304);
+const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.05, 50);
+camera.position.y = 1.6;
+const rig = new THREE.Group();
+rig.position.z = 0.6;
+rig.add(camera);
+scene.add(rig);
+
+// Textures dessinées par le code
+function canvasTex(w, h, draw, rx=1, ry=1){
+  const c = document.createElement('canvas'); c.width=w; c.height=h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.anisotropy = 8;
+  return t;
+}
+function grime(base, rust){
+  return (g,w,h)=>{
+    g.fillStyle=base; g.fillRect(0,0,w,h);
+    for(let i=0;i<5000;i++){
+      g.fillStyle=`rgba(0,0,0,${Math.random()*0.15})`;
+      g.fillRect(Math.random()*w, Math.random()*h, 3, 3);
+    }
+    for(let i=0;i<rust;i++){
+      const x=Math.random()*w, y=Math.random()*h;
+      const gr=g.createLinearGradient(x,y,x,y+120);
+      gr.addColorStop(0,'rgba(110,50,20,.6)'); gr.addColorStop(1,'rgba(110,50,20,0)');
+      g.fillStyle=gr; g.fillRect(x,y,2+Math.random()*8,120);
+    }
+  };
+}
+const mat = (color, rough=0.7, metal=0.1, map=null) =>
+  new THREE.MeshStandardMaterial({color, roughness:rough, metalness:metal, map});
+
+const wall = mat(0xffffff, 0.65, 0.4, canvasTex(512,512,grime('#59625c',25),2,1));
+const floor = mat(0xffffff, 0.55, 0.6, canvasTex(512,512,(g,w,h)=>{
+  grime('#45474a',0)(g,w,h);
+  g.strokeStyle='#77797c'; g.lineWidth=7;
+  for(let y=0;y<8;y++) for(let x=0;x<8;x++){
+    const cx=x*64+32, cy=y*64+32, d=(x+y)%2?18:-18;
+    g.beginPath(); g.moveTo(cx-18,cy-d); g.lineTo(cx+18,cy+d); g.stroke();
+  }
+},2,4));
+const dark = mat(0x222426, 0.5, 0.7);
+const wood = mat(0xffffff, 0.8, 0, canvasTex(256,256,grime('#6a4a2e',0)));
+const beige = mat(0xffffff, 0.55, 0.05, canvasTex(256,256,grime('#cfc3a0',3)));
+const beigeDark = mat(0x9d9275, 0.6);
+const black = mat(0x0c0c0c, 0.4);
+
+function box(w,h,d,m,x,y,z,r=0,parent=scene){
+  const geo = r ? new RoundedBoxGeometry(w,h,d,3,r) : new THREE.BoxGeometry(w,h,d);
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x,y,z);
+  o.castShadow = o.receiveShadow = true;
+  parent.add(o);
+  return o;
+}
+
+// Camionnette : 2,4 m de large, 5 m de long
+box(2.5,0.1,5.1,floor,0,-0.05,-0.5);
+box(2.5,0.1,5.1,wall,0,2.35,-0.5);
+box(0.1,2.3,5,wall,-1.25,1.15,-0.5);
+box(0.1,2.3,5,wall,1.25,1.15,-0.5);
+box(2.4,2.3,0.1,wall,0,1.15,-3.05);
+for(let z=-2.8; z<=2; z+=0.8){
+  box(0.06,2.3,0.08,dark,-1.18,1.15,z);
+  box(0.06,2.3,0.08,dark,1.18,1.15,z);
+  box(2.4,0.06,0.08,dark,0,2.27,z);
+}
+// Portes arrière
+for(const s of [-1,1]){
+  box(1.18,2.3,0.08,wall,s*0.6,1.15,2.05);
+  box(0.05,2.0,0.05,dark,s*0.15,1.15,1.98);
+  box(0.22,0.05,0.07,dark,s*0.26,1.1,1.95);
+  const win = new THREE.MeshBasicMaterial({color:0x0b1a26});
+  box(0.45,0.3,0.02,win,s*0.62,1.65,2.0);
+}
+
+// Bureau
+box(1.5,0.07,0.7,wood,0,0.78,-2.6,0.01);
+for(const x of [-0.68,0.68]) for(const z of [-2.9,-2.3]) box(0.07,0.75,0.07,dark,x,0.38,z);
+
+// Écran cathodique beige
+box(0.56,0.46,0.14,beige,-0.1,1.14,-2.55,0.03);
+box(0.46,0.38,0.3,beige,-0.1,1.14,-2.76,0.06);
+box(0.2,0.05,0.2,beigeDark,-0.1,0.84,-2.62,0.02);
+box(0.47,0.36,0.02,black,-0.1,1.16,-2.478);
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width=512; screenCanvas.height=384;
+const sg = screenCanvas.getContext('2d');
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),
+  new THREE.MeshBasicMaterial({map:screenTex, toneMapped:false}));
+screen.position.set(-0.1,1.16,-2.466);
+scene.add(screen);
+function drawScreen(cursor){
+  sg.fillStyle='#021206'; sg.fillRect(0,0,512,384);
+  sg.fillStyle='#4dff7a'; sg.font='bold 52px Courier New';
+  sg.fillText('SECTEUR 6', 40, 90);
+  sg.font='28px Courier New';
+  sg.fillText('TERMINAL DU LABO', 40, 150);
+  sg.fillText('> VESTIAIRE (SKINS)', 40, 230);
+  sg.fillText('> ' + (cursor ? '_' : ''), 40, 280);
+  sg.fillStyle='rgba(0,0,0,.35)';
+  for(let y=0;y<384;y+=5) sg.fillRect(0,y,512,2);
+  screenTex.needsUpdate = true;
+}
+box(0.02,0.012,0.01,new THREE.MeshBasicMaterial({color:0x55ff66}),0.11,0.945,-2.476);
+
+// Unité centrale, clavier, souris
+box(0.22,0.48,0.46,beige,0.48,1.055,-2.65,0.015);
+for(const y of [1.23,1.16]) box(0.16,0.045,0.01,beigeDark,0.48,y,-2.416);
+box(0.11,0.008,0.012,black,0.48,1.16,-2.412);
+box(0.035,0.035,0.015,beigeDark,0.48,1.05,-2.415,0.005);
+for(let i=0;i<5;i++) box(0.15,0.006,0.01,black,0.48,0.86+i*0.022,-2.418);
+box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,0.008);
+for(let r=0;r<5;r++) for(let c=0;c<14;c++)
+  box(0.028,0.016,0.028,beigeDark,-0.327+c*0.035,0.858,-2.41+r*0.035);
+box(0.07,0.035,0.11,beige,0.27,0.833,-2.34,0.017);
+const cable = new THREE.CatmullRomCurve3([[0.27,0.83,-2.4],[0.33,0.82,-2.6],[0.3,0.82,-2.85],[0.45,0.9,-2.9]].map(p=>new THREE.Vector3(...p)));
+scene.add(new THREE.Mesh(new THREE.TubeGeometry(cable,30,0.006), black));
+
+// Caisses et bidon
+for(const [s,x,y,z] of [[0.6,-0.85,0.3,-0.6],[0.45,-0.9,0.825,-0.65],[0.55,0.88,0.275,0.9]])
+  box(s,s,s,wood,x,y,z,0.02).rotation.y = Math.random()*0.3;
+const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,32), mat(0xb08a12,0.5,0.5));
+barrel.position.set(0.85,0.4,-1.4); barrel.castShadow = barrel.receiveShadow = true;
+scene.add(barrel);
+
+// Lumières
+scene.add(new THREE.HemisphereLight(0x55677a, 0x151008, 0.7));
+const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
+lamp.position.set(0,2.1,0);
+scene.add(lamp);
+const tube = new THREE.MeshBasicMaterial({color:0xfff0d0});
+box(0.14,0.04,0.7,tube,0,2.27,0.0).castShadow = false;
+const spot = new THREE.SpotLight(0xffe2b8, 9, 7, 0.75, 0.6);
+spot.position.set(0.3,2.2,-1.3);
+spot.target.position.set(0,0.8,-2.6);
+spot.castShadow = true;
+spot.shadow.mapSize.set(1024,1024);
+spot.shadow.bias = -0.0005;
+scene.add(spot, spot.target);
+const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
+glow.position.set(-0.1,1.15,-2.2);
+scene.add(glow);
+
+// Souris / doigt sur le Chromebook
+let yaw=0, pitch=0, drag=false;
+camera.rotation.order='YXZ';
+const el = renderer.domElement;
+el.addEventListener('pointerdown', ()=>drag=true);
+addEventListener('pointerup', ()=>drag=false);
+addEventListener('pointermove', e=>{
+  if(!drag || renderer.xr.isPresenting) return;
+  yaw += e.movementX*0.004;
+  pitch = THREE.MathUtils.clamp(pitch + e.movementY*0.004, -1.2, 1.2);
+  camera.rotation.set(pitch, yaw, 0);
+});
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// Déplacement avec le joystick gauche
+const clock = new THREE.Clock(), dir = new THREE.Vector3();
+let lastBlink = -1;
+renderer.setAnimationLoop(()=>{
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const session = renderer.xr.getSession();
+  if(session) for(const src of session.inputSources){
+    if(src.handedness!=='left' || !src.gamepad) continue;
+    const [,, x=0, y=0] = src.gamepad.axes;
+    if(Math.hypot(x,y) < 0.15) continue;
+    camera.getWorldDirection(dir); dir.y=0; dir.normalize();
+    rig.position.x += (-dir.z*x - dir.x*y)*dt*1.4;
+    rig.position.z += ( dir.x*x - dir.z*y)*dt*1.4;
+    rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.8, 0.8);
+    rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.8, 1.6);
+  }
+  const blink = Math.floor(t*2)%2;
+  if(blink!==lastBlink){ lastBlink=blink; drawScreen(blink); }
+  const flicker = Math.sin(t*37)*Math.sin(t*5.3) > 0.85 ? 0.25 : 1;
+  lamp.intensity = 5*flicker;
+  tube.color.setHex(0xfff0d0).multiplyScalar(flicker);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
