@@ -23,7 +23,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6<br>VR : Pose une main au sol et tire pour avancer<br>PC : Glisse pour regarder · ZQSD / WASD pour bouger</div>
+<div id="info">SECTEUR 6<br>VR : Gâchette = Index · Latérale = Majeur · X/Y/A/B = Pouce<br>PC : Glisse pour regarder · ZQSD / WASD pour bouger</div>
 <button id="xr-btn">[ ENTRER EN VR ]</button>
 
 <script type="module">
@@ -54,12 +54,13 @@ xrBtn.addEventListener('click', async () => {
   if (!currentSession) {
     try {
       const session = await navigator.xr.requestSession('immersive-vr', {
-        optionalFeatures: ['local-floor', 'bounded-floor']
+        requiredFeatures: ['local-floor'],
+        optionalFeatures: ['bounded-floor']
       });
       session.addEventListener('end', () => {
         currentSession = null;
         xrBtn.textContent = '[ ENTRER EN VR ]';
-        hasPrevHand[0] = hasPrevHand[1] = false;
+        hasPrevHand.left = hasPrevHand.right = false;
       });
       await renderer.xr.setSession(session);
       currentSession = session;
@@ -192,7 +193,7 @@ const black = mat(0x0c0c0c, 0.4);
 const gorillaFur = mat(0x26262a, 0.92, 0.0, makeGrimeMaps('#26262a', 0, 1, 1, 256), 0.018);
 const gorillaSkin = mat(0x18181b, 0.75, 0.05);
 
-// Colliders pour la locomotion à la Gorilla Tag
+// --- Colliders ---
 const colliders = [];
 function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false) {
   const geo = r ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d);
@@ -309,58 +310,98 @@ const glow = new THREE.PointLight(0x35ff70, 0.5, 2.5);
 glow.position.set(-0.1, 1.15, -2.2);
 scene.add(glow);
 
-// --- PERSONNAGE GORILLE (sans jambes) ---
+// --- PERSONNAGE GORILLE (corps compact, longs bras, sans jambes) ---
 const gorillaTorso = new THREE.Group();
 rig.add(gorillaTorso);
-const chest = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.52, 0.30, 3, 0.09), gorillaFur);
-chest.position.set(0, -0.35, 0.06);
+
+const chest = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.34, 0.26, 3, 0.08), gorillaFur);
+chest.position.set(0, -0.44, 0.04);
 chest.castShadow = chest.receiveShadow = true;
 gorillaTorso.add(chest);
-const belly = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.30, 0.08, 2, 0.04), gorillaSkin);
-belly.position.set(0, -0.38, -0.08);
+
+const belly = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.20, 0.07, 2, 0.03), gorillaSkin);
+belly.position.set(0, -0.46, -0.08);
 gorillaTorso.add(belly);
 
-// Contrôleurs VR (Grip = vraie position de la paume sur Meta Quest 3S)
-const ctrl0 = renderer.xr.getControllerGrip(0);
-const ctrl1 = renderer.xr.getControllerGrip(1);
-rig.add(ctrl0, ctrl1);
+// Mains à 3 doigts articulés (pouce, index, majeur)
+function makeFinger(length, thickness, sideSign) {
+  const pivot = new THREE.Group();
+  const seg1 = new THREE.Mesh(new RoundedBoxGeometry(thickness, length * 0.6, thickness, 2, 0.012), gorillaSkin);
+  seg1.position.set(0, -length * 0.3, 0);
+  seg1.castShadow = true;
 
-function makeGorillaHand() {
+  const joint = new THREE.Group();
+  joint.position.set(0, -length * 0.58, 0);
+  const seg2 = new THREE.Mesh(new RoundedBoxGeometry(thickness * 0.9, length * 0.5, thickness * 0.9, 2, 0.01), gorillaSkin);
+  seg2.position.set(0, -length * 0.24, sideSign * 0.005);
+  seg2.castShadow = true;
+  joint.add(seg2);
+
+  pivot.add(seg1, joint);
+  return { pivot, joint };
+}
+
+function makeThreeFingerHand(side) {
+  const sign = side === 'left' ? -1 : 1;
   const hand = new THREE.Group();
-  const palm = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.09, 0.14, 2, 0.03), gorillaSkin);
+
+  const palm = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.085, 0.12, 2, 0.025), gorillaSkin);
   palm.castShadow = true;
-  // Pastille lumineuse de contact (devient verte quand la main touche une surface)
+  hand.add(palm);
+
+  // Pouce (boutons X/Y ou A/B)
+  const thumb = makeFinger(0.085, 0.032, sign);
+  thumb.pivot.position.set(sign * 0.068, 0.005, -0.02);
+  thumb.pivot.rotation.z = sign * -0.75;
+  hand.add(thumb.pivot);
+
+  // Index (gâchette principale)
+  const index = makeFinger(0.095, 0.028, sign);
+  index.pivot.position.set(sign * 0.028, -0.04, -0.035);
+  hand.add(index.pivot);
+
+  // Majeur (languette latérale)
+  const middle = makeFinger(0.10, 0.03, sign);
+  middle.pivot.position.set(-sign * 0.022, -0.04, -0.025);
+  hand.add(middle.pivot);
+
+  // Pastille de contact
   const indicator = new THREE.Mesh(
-    new THREE.SphereGeometry(0.02, 8, 8),
+    new THREE.SphereGeometry(0.018, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0x222222 })
   );
   indicator.position.set(0, 0.055, 0);
-  hand.add(palm, indicator);
-  hand.userData.indicator = indicator;
-  return hand;
+  hand.add(indicator);
+
+  return { group: hand, thumb, index, middle, indicator };
 }
-const handMeshes = [makeGorillaHand(), makeGorillaHand()];
-ctrl0.add(handMeshes[0]);
-ctrl1.add(handMeshes[1]);
 
-const ctrls = [ctrl0, ctrl1];
-const handConnected = [false, false];
+const handNodes = {
+  left: makeThreeFingerHand('left'),
+  right: makeThreeFingerHand('right')
+};
 
-ctrls.forEach((c, idx) => {
-  c.addEventListener('connected', () => { handConnected[idx] = true; });
-  c.addEventListener('disconnected', () => { handConnected[idx] = false; hasPrevHand[idx] = false; });
-});
+const handAnchors = {
+  left: new THREE.Group(),
+  right: new THREE.Group()
+};
+handAnchors.left.add(handNodes.left.group);
+handAnchors.right.add(handNodes.right.group);
+rig.add(handAnchors.left, handAnchors.right);
 
+// Bras longs et massifs reliant l'épaule à chaque main
 function makeArmMesh() {
-  const geo = new THREE.CylinderGeometry(0.055, 0.065, 1, 10);
+  const geo = new THREE.CylinderGeometry(0.062, 0.078, 1, 12);
   geo.rotateX(Math.PI / 2);
   const mesh = new THREE.Mesh(geo, gorillaFur);
   mesh.castShadow = true;
   rig.add(mesh);
   return mesh;
 }
-const armLeft = makeArmMesh();
-const armRight = makeArmMesh();
+const arms = {
+  left: makeArmMesh(),
+  right: makeArmMesh()
+};
 
 const tmpShoulder = new THREE.Vector3();
 const tmpHand = new THREE.Vector3();
@@ -373,20 +414,97 @@ function updateArm(armMesh, shoulderLocal, handPosLocal) {
   tmpMid.addVectors(tmpShoulder, tmpHand).multiplyScalar(0.5);
   armMesh.position.copy(tmpMid);
   armMesh.lookAt(rig.localToWorld(tmpHand.clone()));
-  armMesh.scale.set(1, 1, Math.max(0.1, dist));
+  armMesh.scale.set(1, 1, Math.max(0.15, dist));
+}
+
+// --- Lecture fiable des manettes gauche / droite + boutons ---
+const handFrames = new THREE.XRFrame ? null : null;
+const inputStates = {
+  left: { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
+  right: { connected: false, trigger: 0, squeeze: 0, thumb: 0 }
+};
+
+const gripMatrix = new THREE.Matrix4();
+const gripPos = new THREE.Vector3();
+const gripQuat = new THREE.Quaternion();
+const gripScale = new THREE.Vector3();
+const rigInvMatrix = new THREE.Matrix4();
+
+function syncXRControllers(frame) {
+  const session = renderer.xr.getSession();
+  const refSpace = renderer.xr.getReferenceSpace();
+  inputStates.left.connected = false;
+  inputStates.right.connected = false;
+
+  if (!session || !refSpace || !frame) return;
+
+  rig.updateMatrixWorld(true);
+  rigInvMatrix.copy(rig.matrixWorld).invert();
+
+  for (const source of session.inputSources) {
+    const side = source.handedness;
+    if (side !== 'left' && side !== 'right') continue;
+    const space = source.gripSpace || source.targetRaySpace;
+    if (!space) continue;
+
+    const pose = frame.getPose(space, refSpace);
+    if (!pose) continue;
+
+    gripMatrix.fromArray(pose.transform.matrix);
+    gripMatrix.decompose(gripPos, gripQuat, gripScale);
+
+    // Convertir de l'espace XR vers l'espace local du rig
+    gripPos.applyMatrix4(rigInvMatrix);
+    const rigQuat = new THREE.Quaternion().setFromRotationMatrix(rigInvMatrix);
+    gripQuat.premultiply(rigQuat);
+
+    handAnchors[side].position.copy(gripPos);
+    handAnchors[side].quaternion.copy(gripQuat);
+    inputStates[side].connected = true;
+
+    const gp = source.gamepad;
+    if (gp && gp.buttons) {
+      inputStates[side].trigger = gp.buttons[0]?.value ?? 0;
+      inputStates[side].squeeze = gp.buttons[1]?.value ?? 0;
+      const b3 = gp.buttons[3]?.pressed || gp.buttons[3]?.touched ? 1 : 0;
+      const b4 = gp.buttons[4]?.pressed || gp.buttons[4]?.touched ? 1 : 0;
+      inputStates[side].thumb = Math.max(b3, b4);
+    }
+  }
+}
+
+function animateFingers(side) {
+  const st = inputStates[side];
+  const h = handNodes[side];
+  const sign = side === 'left' ? -1 : 1;
+
+  // Pouce (X/Y ou A/B)
+  const tCurl = st.thumb;
+  h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.75, sign * -0.15, tCurl);
+  h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(0, -0.7, tCurl);
+  h.thumb.joint.rotation.x = -0.6 * tCurl;
+
+  // Index (gâchette)
+  const iCurl = st.trigger;
+  h.index.pivot.rotation.x = -1.25 * iCurl;
+  h.index.joint.rotation.x = -1.1 * iCurl;
+
+  // Majeur (languette latérale)
+  const mCurl = st.squeeze;
+  h.middle.pivot.rotation.x = -1.3 * mCurl;
+  h.middle.joint.rotation.x = -1.15 * mCurl;
 }
 
 // --- Locomotion par les bras (style Gorilla Tag) ---
-const prevHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
-const currHandWorld = [new THREE.Vector3(), new THREE.Vector3()];
-const hasPrevHand = [false, false];
-const handRadius = 0.12;
+const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
+const hasPrevHand = { left: false, right: false };
+const handRadius = 0.14;
 const rigVelocity = new THREE.Vector3();
 const handDelta = new THREE.Vector3();
 const testSphere = new THREE.Sphere();
 
 function isTouchingSurface(worldPos) {
-  // Contact garanti avec le sol
   if (worldPos.y <= handRadius) return true;
   testSphere.set(worldPos, handRadius);
   for (let i = 0; i < colliders.length; i++) {
@@ -399,21 +517,24 @@ function updateArmLocomotion(dt) {
   if (!renderer.xr.isPresenting) return;
   let anyContact = false;
 
-  for (let i = 0; i < 2; i++) {
-    if (!handConnected[i]) continue;
-    ctrls[i].getWorldPosition(currHandWorld[i]);
-    const touching = isTouchingSurface(currHandWorld[i]);
-    handMeshes[i].userData.indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
+  for (const side of ['left', 'right']) {
+    if (!inputStates[side].connected) {
+      hasPrevHand[side] = false;
+      continue;
+    }
+    handAnchors[side].getWorldPosition(currHandWorld[side]);
+    const touching = isTouchingSurface(currHandWorld[side]);
+    handNodes[side].indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
 
-    if (hasPrevHand[i] && touching) {
+    if (hasPrevHand[side] && touching) {
       anyContact = true;
-      handDelta.subVectors(prevHandWorld[i], currHandWorld[i]);
+      handDelta.subVectors(prevHandWorld[side], currHandWorld[side]);
       handDelta.y = 0;
       rig.position.add(handDelta);
       rigVelocity.copy(handDelta).divideScalar(Math.max(dt, 0.001));
     }
-    prevHandWorld[i].copy(currHandWorld[i]);
-    hasPrevHand[i] = true;
+    prevHandWorld[side].copy(currHandWorld[side]);
+    hasPrevHand[side] = true;
   }
 
   if (!anyContact && rigVelocity.lengthSq() > 0.0001) {
@@ -454,21 +575,24 @@ addEventListener('resize', () => {
 // --- Boucle de rendu ---
 const clock = new THREE.Clock();
 let lastBlink = -1;
-const shoulderL = new THREE.Vector3(-0.26, -0.18, 0.04);
-const shoulderR = new THREE.Vector3( 0.26, -0.18, 0.04);
-const idleHandL = new THREE.Vector3(-0.34, 1.0, -0.32);
-const idleHandR = new THREE.Vector3( 0.34, 1.0, -0.32);
+const shoulderL = new THREE.Vector3(-0.24, -0.34, 0.03);
+const shoulderR = new THREE.Vector3( 0.24, -0.34, 0.03);
+const idleHandL = new THREE.Vector3(-0.46, 0.82, -0.45);
+const idleHandR = new THREE.Vector3( 0.46, 0.82, -0.45);
 
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((time, frame) => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
-  gorillaTorso.position.set(camera.position.x, camera.position.y - 0.16, camera.position.z);
+  gorillaTorso.position.set(camera.position.x, camera.position.y - 0.12, camera.position.z);
   gorillaTorso.rotation.y = camera.rotation.y;
 
   if (renderer.xr.isPresenting) {
-    updateArm(armLeft, shoulderL, ctrl0.position);
-    updateArm(armRight, shoulderR, ctrl1.position);
+    syncXRControllers(frame);
+    animateFingers('left');
+    animateFingers('right');
+    updateArm(arms.left, shoulderL, handAnchors.left.position);
+    updateArm(arms.right, shoulderR, handAnchors.right.position);
     updateArmLocomotion(dt);
   } else {
     let f = 0, s = 0;
@@ -486,13 +610,17 @@ renderer.setAnimationLoop(() => {
       rig.position.x = THREE.MathUtils.clamp(rig.position.x, -0.85, 0.85);
       rig.position.z = THREE.MathUtils.clamp(rig.position.z, -1.85, 1.65);
     }
-    const swing = moving ? Math.sin(t * 9) * 0.12 : 0;
-    idleHandL.set(-0.34, 0.95 + Math.sin(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 + swing);
-    idleHandR.set( 0.34, 0.95 + Math.cos(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.32 - swing);
-    ctrl0.position.copy(idleHandL);
-    ctrl1.position.copy(idleHandR);
-    updateArm(armLeft, shoulderL, idleHandL);
-    updateArm(armRight, shoulderR, idleHandR);
+    const swing = moving ? Math.sin(t * 9) * 0.14 : 0;
+    idleHandL.set(-0.46, 0.82 + Math.sin(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.45 + swing);
+    idleHandR.set( 0.46, 0.82 + Math.cos(t * 1.8) * 0.03 + Math.abs(swing) * 0.3, -0.45 - swing);
+    handAnchors.left.position.copy(idleHandL);
+    handAnchors.right.position.copy(idleHandR);
+    inputStates.left.trigger = moving ? 0.5 : 0;
+    inputStates.right.trigger = moving ? 0.5 : 0;
+    animateFingers('left');
+    animateFingers('right');
+    updateArm(arms.left, shoulderL, idleHandL);
+    updateArm(arms.right, shoulderR, idleHandR);
   }
 
   const blink = Math.floor(t * 2) % 2;
