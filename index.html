@@ -30,7 +30,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser sol/objets · Joystick G = Bouger · Joystick D = Tourner</div>
+<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser sol/objets · Joystick D = Tourner</div>
 <div id="pc-block">
   <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
   <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
@@ -131,18 +131,18 @@ const dark = mat(0x222426, 0.5, 0.72);
 const wood = mat(0xffffff, 0.82, 0.0, makeGrimeMaps('#6a4a2e', 0, 1, 1, 128));
 const beige = mat(0xffffff, 0.55, 0.05, makeGrimeMaps('#cfc3a0', 3, 1, 1, 128));
 
-const colliders = [];
+const touchBoxes = [];
 const obstacleBoxes = [];
-function box(w, h, d, m, x, y, z, r = 0, parent = scene, isCollider = false, isObstacle = false) {
+function box(w, h, d, m, x, y, z, r = 0, parent = scene, isTouch = false, isObstacle = false) {
   const geo = r ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
   const o = new THREE.Mesh(geo, m);
   o.position.set(x, y, z);
   o.castShadow = o.receiveShadow = true;
   parent.add(o);
-  if (isCollider || isObstacle) {
+  if (isTouch || isObstacle) {
     o.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(o);
-    if (isCollider) colliders.push(b);
+    if (isTouch) touchBoxes.push(b);
     if (isObstacle) obstacleBoxes.push(b);
   }
   return o;
@@ -183,14 +183,14 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('PUSH-OFF OK', 18, 86);
+  sg.fillText('MAINS = PUSH OK', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
 drawScreen(true);
 
 for (const [s, x, y, z] of [[0.6, -0.85, 0.3, -0.6], [0.45, -0.9, 0.825, -0.65], [0.55, 0.88, 0.275, 0.9]]) {
-  const crate = box(s, s, s, wood, x, y, z, 0.02, scene, true, true);
+  box(s, s, s, wood, x, y, z, 0.02, scene, true, true);
 }
 const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.8, 20), mat(0xb08a12, 0.5, 0.5));
 barrel.position.set(0.85, 0.4, -1.4);
@@ -198,7 +198,7 @@ barrel.castShadow = barrel.receiveShadow = true;
 scene.add(barrel);
 barrel.updateMatrixWorld(true);
 const barrelBox = new THREE.Box3().setFromObject(barrel);
-colliders.push(barrelBox);
+touchBoxes.push(barrelBox);
 obstacleBoxes.push(barrelBox);
 
 // Lumières
@@ -313,7 +313,7 @@ function updateMergedArm(side) {
 }
 
 const inputStates = {
-  left:  { connected: false, trigger: 0, squeeze: 0, thumb: 0, moveX: 0, moveY: 0 },
+  left:  { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
   right: { connected: false, trigger: 0, squeeze: 0, thumb: 0, turnX: 0 }
 };
 const prevConnected = { left: false, right: false };
@@ -329,7 +329,7 @@ function syncXRControllers(frame) {
   const session = renderer.xr.getSession();
   const refSpace = renderer.xr.getReferenceSpace();
   inputStates.left.connected = inputStates.right.connected = false;
-  inputStates.left.moveX = inputStates.left.moveY = inputStates.right.turnX = 0;
+  inputStates.right.turnX = 0;
 
   if (!session || !refSpace || !frame) {
     prevConnected.left = prevConnected.right = false;
@@ -357,13 +357,8 @@ function syncXRControllers(frame) {
         const b4 = gp.buttons[4]?.pressed || gp.buttons[4]?.touched ? 1 : 0;
         inputStates[side].thumb = Math.max(b3, b4);
       }
-      if (gp.axes && gp.axes.length >= 4) {
-        if (side === 'left') {
-          inputStates.left.moveX = Math.abs(gp.axes[2]) > 0.2 ? gp.axes[2] : 0;
-          inputStates.left.moveY = Math.abs(gp.axes[3]) > 0.2 ? gp.axes[3] : 0;
-        } else {
-          inputStates.right.turnX = Math.abs(gp.axes[2]) > 0.35 ? gp.axes[2] : 0;
-        }
+      if (side === 'right' && gp.axes && gp.axes.length >= 4) {
+        inputStates.right.turnX = Math.abs(gp.axes[2]) > 0.35 ? gp.axes[2] : 0;
       }
     }
   }
@@ -386,26 +381,25 @@ function animateFingers(side) {
   h.middle.joint.rotation.x = -1.1 * st.squeeze;
 }
 
-const handRadius = 0.14;
-const handTouchFloorY = 0.18;
+const handTouchRadius = 0.22;
+const handTouchFloorY = 0.24;
 const testSphere = new THREE.Sphere();
 const prevTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const hasPrevTouch = { left: false, right: false };
-const pushDelta = new THREE.Vector3();
+const totalPush = new THREE.Vector3();
+const sidePush = new THREE.Vector3();
 
 function isTouchingSurface(worldPos) {
   if (worldPos.y <= handTouchFloorY) return true;
-  testSphere.set(worldPos, handRadius);
-  for (let i = 0; i < colliders.length; i++) {
-    if (colliders[i].intersectsSphere(testSphere)) return true;
+  testSphere.set(worldPos, handTouchRadius);
+  for (let i = 0; i < touchBoxes.length; i++) {
+    if (touchBoxes[i].intersectsSphere(testSphere)) return true;
   }
   return false;
 }
 
 const localCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-const fwd = new THREE.Vector3(), rightVec = new THREE.Vector3();
-const upAxis = new THREE.Vector3(0, 1, 0);
 let turnCooldown = 0;
 
 function resolveHorizontalCollisions(pos) {
@@ -431,8 +425,10 @@ function updateLocomotion(dt) {
   bodyRoot.position.set(camera.position.x, camera.position.y, camera.position.z);
   bodyRoot.rotation.set(0, localCamEuler.y, 0);
 
-  // 1) Push-off réel : contact main <-> sol / murs / bureau / caisses / tonneau
+  // 1) Push-off uniquement (pas de marche au joystick gauche)
+  totalPush.set(0, 0, 0);
   let activePushHands = 0;
+
   for (const side of ['left', 'right']) {
     if (!inputStates[side].connected) {
       setDefaultHand(side);
@@ -449,12 +445,11 @@ function updateLocomotion(dt) {
     if (touching) {
       activePushHands++;
       if (hasPrevTouch[side]) {
-        pushDelta.subVectors(prevTouchWorld[side], currTouchWorld[side]);
-        const len = pushDelta.length();
-        if (len > 0.0005) {
-          if (len > 0.12) pushDelta.multiplyScalar(0.12 / len);
-          rig.position.x += pushDelta.x;
-          rig.position.z += pushDelta.z;
+        sidePush.subVectors(prevTouchWorld[side], currTouchWorld[side]);
+        const len = sidePush.length();
+        if (len > 0.0004) {
+          if (len > 0.14) sidePush.multiplyScalar(0.14 / len);
+          totalPush.add(sidePush);
         }
       }
       prevTouchWorld[side].copy(currTouchWorld[side]);
@@ -464,17 +459,12 @@ function updateLocomotion(dt) {
     }
   }
 
-  // 2) Joystick gauche : déplacement fluide dans la direction du regard
-  if (inputStates.left.moveX !== 0 || inputStates.left.moveY !== 0) {
-    const worldYaw = rig.rotation.y + localCamEuler.y;
-    fwd.set(0, 0, -1).applyAxisAngle(upAxis, worldYaw);
-    rightVec.set(1, 0, 0).applyAxisAngle(upAxis, worldYaw);
-    const spd = (activePushHands > 0 ? 1.2 : 2.0) * dt;
-    rig.position.addScaledVector(fwd, -inputStates.left.moveY * spd);
-    rig.position.addScaledVector(rightVec, inputStates.left.moveX * spd);
+  if (activePushHands > 0) {
+    rig.position.x += totalPush.x / activePushHands;
+    rig.position.z += totalPush.z / activePushHands;
   }
 
-  // 3) Joystick droit : snap turn
+  // 2) Joystick droit : snap turn uniquement
   turnCooldown = Math.max(0, turnCooldown - dt);
   if (turnCooldown === 0 && Math.abs(inputStates.right.turnX) > 0.6) {
     rig.rotation.y -= Math.sign(inputStates.right.turnX) * (Math.PI / 4);
