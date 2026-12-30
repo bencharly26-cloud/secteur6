@@ -30,7 +30,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Bras (poussée au sol/murs) + Joystick (déplacement/rotation)</div>
+<div id="info">SECTEUR 6 · VR ONLY<br>Caméra = Tête reliée au Torse · Joystick G = Bouger · Joystick D = Tourner</div>
 <div id="pc-block">
   <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
   <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
@@ -69,7 +69,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
 
-// --- Chaîne : Rig -> Tête -> Torse -> Épaules -> Bras/Coude/Avant-bras -> Mains ---
+// --- UN SEUL BLOC : Rig -> Tête (Caméra) -> Torse -> Épaules ---
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
 scene.add(rig);
@@ -77,9 +77,6 @@ scene.add(rig);
 const headRig = new THREE.Group();
 headRig.add(camera);
 rig.add(headRig);
-
-const torsoRig = new THREE.Group();
-scene.add(torsoRig);
 
 let currentSession = null;
 const hasPrevHand = { left: false, right: false };
@@ -111,7 +108,7 @@ function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 256) {
       g.fillStyle = gr; g.fillRect(x, y, 4, len);
     }
   }, rx, ry, true);
-  return { colorMap, roughMap: null, bumpMap: null };
+  return { colorMap };
 }
 
 function makeFloorMaps(rx = 2, ry = 4) {
@@ -123,7 +120,7 @@ function makeFloorMaps(rx = 2, ry = 4) {
       g.beginPath(); g.moveTo(cx - 9, cy - d); g.lineTo(cx + 9, cy + d); g.stroke();
     }
   }, rx, ry, true);
-  return { colorMap, roughMap: null, bumpMap: null };
+  return { colorMap };
 }
 
 const mat = (color, rough = 0.7, metal = 0.1, maps = null) =>
@@ -160,7 +157,7 @@ box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true, false);
 box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true, false);
 for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true, false);
 
-// Miroir léger sur le mur gauche
+// Miroir sur le mur gauche
 box(0.05, 1.48, 1.68, dark, -1.185, 1.25, -0.55, 0.02, scene, false, false);
 const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
   clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0xc8d4cc
@@ -187,7 +184,7 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('VR LOCOMOTION OK', 18, 86);
+  sg.fillText('TETE = TORSE OK', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
@@ -213,14 +210,14 @@ const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// Avatar
+// Avatar attaché directement à la tête (un seul bloc)
 const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
 const bellyMat = mat(0xb7bcc0, 0.9, 0.0);
 
 const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.34, 0.08);
-bodyGroup.rotation.x = 0.14;
-torsoRig.add(bodyGroup);
+bodyGroup.position.set(0, -0.34, 0.06);
+bodyGroup.rotation.x = 0.12;
+headRig.add(bodyGroup);
 
 const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.22, 8, 14), furMat);
 torsoMesh.scale.set(1.15, 1.0, 0.85);
@@ -239,7 +236,7 @@ for (const side of ['left', 'right']) {
   const shMesh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 10), furMat);
   shMesh.castShadow = true;
   shoulderPivots[side].add(shMesh);
-  torsoRig.add(shoulderPivots[side]);
+  headRig.add(shoulderPivots[side]);
 }
 
 function makeArmSegment(radius) {
@@ -347,7 +344,7 @@ const handRadius = 0.24;
 
 function setHandOnFloor(side) {
   const sign = side === 'left' ? -1 : 1;
-  handAnchors[side].position.set(torsoRig.position.x + sign * 0.36, 0.12, torsoRig.position.z - 0.42);
+  handAnchors[side].position.set(rig.position.x + sign * 0.36, 0.12, rig.position.z - 0.42);
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
 }
@@ -413,7 +410,7 @@ function animateFingers(side) {
 
 const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-const rigVelocity = new THREE.Vector3(), handDelta = new THREE.Vector3(), testSphere = new THREE.Sphere();
+const handDelta = new THREE.Vector3(), testSphere = new THREE.Sphere();
 const xrCamPos = new THREE.Vector3(), xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const fwd = new THREE.Vector3(), rightVec = new THREE.Vector3();
 let turnCooldown = 0;
@@ -447,7 +444,10 @@ function updateLocomotion(dt) {
   xrCam.getWorldPosition(xrCamPos);
   xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
 
-  let anyContact = false;
+  // Caler headRig (et donc le torse + épaules) sur la tête réelle sans décalage
+  headRig.position.set(xrCamPos.x - rig.position.x, Math.max(0.95, xrCamPos.y), xrCamPos.z - rig.position.z);
+  headRig.rotation.y = xrCamEuler.y;
+
   for (const side of ['left', 'right']) {
     if (!inputStates[side].connected) { setHandOnFloor(side); continue; }
     handAnchors[side].getWorldPosition(currHandWorld[side]);
@@ -455,21 +455,19 @@ function updateLocomotion(dt) {
     handNodes[side].indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
 
     if (hasPrevHand[side] && touching) {
-      anyContact = true;
       handDelta.subVectors(prevHandWorld[side], currHandWorld[side]);
-      rig.position.x += handDelta.x * 1.15;
-      rig.position.z += handDelta.z * 1.15;
-      rigVelocity.set(handDelta.x * 1.15, 0, handDelta.z * 1.15).divideScalar(Math.max(dt, 0.001));
+      rig.position.x += handDelta.x;
+      rig.position.z += handDelta.z;
     }
     prevHandWorld[side].copy(currHandWorld[side]);
     hasPrevHand[side] = true;
   }
 
-  // Joystick gauche : déplacement fluide
+  // Joystick gauche : déplacement direct
   if (inputStates.left.moveX !== 0 || inputStates.left.moveY !== 0) {
     fwd.set(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), xrCamEuler.y);
     rightVec.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), xrCamEuler.y);
-    const spd = 1.7 * dt;
+    const spd = 1.8 * dt;
     rig.position.addScaledVector(fwd, -inputStates.left.moveY * spd);
     rig.position.addScaledVector(rightVec, inputStates.left.moveX * spd);
   }
@@ -481,21 +479,7 @@ function updateLocomotion(dt) {
     turnCooldown = 0.28;
   }
 
-  if (!anyContact && rigVelocity.lengthSq() > 0.0001) {
-    rig.position.x += rigVelocity.x * dt;
-    rig.position.z += rigVelocity.z * dt;
-    rigVelocity.multiplyScalar(Math.pow(0.08, dt));
-  }
-
   resolveHorizontalCollisions(rig.position);
-
-  torsoRig.position.set(
-    xrCamPos.x,
-    Math.max(0.62, xrCamPos.y),
-    xrCamPos.z
-  );
-  resolveHorizontalCollisions(torsoRig.position);
-  torsoRig.rotation.y = xrCamEuler.y;
 }
 
 const clock = new THREE.Clock();
@@ -546,7 +530,7 @@ xrBtn.addEventListener('click', async () => {
     document.body.classList.add('xr-active');
     xrBtn.textContent = '[ QUITTER VR ]';
     rig.position.set(0, 0, 0.6); rig.rotation.set(0, 0, 0);
-    rigVelocity.set(0, 0, 0);
+    headRig.position.set(0, 0, 0); headRig.rotation.set(0, 0, 0);
     hasPrevHand.left = hasPrevHand.right = false;
 
     renderer.setAnimationLoop(xrFrame);
