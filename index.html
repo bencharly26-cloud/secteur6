@@ -114,7 +114,7 @@ box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
 const screenTex=tex(256,g=>{
   g.fillStyle='#021206'; g.fillRect(0,0,256,256);
   g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
-  g.font='18px Courier New'; g.fillText('GRAVITE OK',30,130); g.fillText('> _',30,180);
+  g.font='18px Courier New'; g.fillText('VERSION 4',30,130); g.fillText('> _',30,180);
 });
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
 screen.position.set(-0.1,1.16,-2.466);
@@ -130,31 +130,53 @@ const lamp=new THREE.PointLight(0xffdfa8,5.5,8.5);
 lamp.position.set(0,2.1,0);
 scene.add(lamp);
 
-// ---------- PERSONNAGE ----------
-const furMat=mat(fur('#4a9140','#2b5925',3),0.92,0);
-const bellyMat=mat(fur('#ebe3cb','#cfc3a5',2),0.9,0);
-const faceMat=mat(tex(512,g=>{
-  g.fillStyle='#478f3e'; g.fillRect(0,0,512,512);
-  const disc=(x,y,r,c)=>{g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();};
-  for(const x of [174,338]){
-    disc(x,228,76,'#2d5c2a'); disc(x,228,64,'#f5f4ec'); disc(x,232,40,'#7c5330');
-    disc(x,234,23,'#111412'); disc(x-14,216,12,'#fff'); disc(x+16,244,5,'#fff');
-  }
-  g.strokeStyle='#1d2b1c'; g.lineWidth=14; g.lineCap='round';
-  g.beginPath(); g.moveTo(212,336); g.lineTo(256,294); g.lineTo(300,336); g.stroke();
-}),0.86,0);
+// ---------- PERSONNAGE (d'après le croquis) ----------
+const furMat=mat(fur('#4f9058','#2f6138',3),0.95,0);
+const skin=(rep)=>mat(fur('#4f9058','#2f6138',rep),0.95,0);
+const torsoMat=mat(tex(256,g=>{
+  const paint=(base,line)=>{
+    g.fillStyle=base; g.fillRect(0,0,256,256);
+    g.strokeStyle=line; g.globalAlpha=0.3;
+    for(let i=0;i<2500;i++){const x=rnd()*256,y=rnd()*256; g.beginPath(); g.moveTo(x,y); g.lineTo(x+rnd()*2-1,y+3+rnd()*6); g.stroke();}
+    g.globalAlpha=1;
+  };
+  paint('#4f9058','#2f6138');
+  g.save(); g.beginPath(); g.ellipse(128,148,33,52,0,0,Math.PI*2); g.clip();
+  paint('#e6dcc0','#c4b896'); g.restore();
+}),0.95,0);
 
 function part(geo,m,parent,x=0,y=0,z=0){
   const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.castShadow=true; parent.add(o); return o;
 }
+const ball=(r)=>new THREE.SphereGeometry(r,24,18);
 const body=new THREE.Group();
 body.position.set(0,-0.46,0.06);
 bodyRoot.add(body);
-part(new THREE.CylinderGeometry(0.11,0.135,0.16,16),furMat,body,0,0.34,0);
-const head=part(new THREE.SphereGeometry(0.21,24,20),faceMat,body,0,0.54,0);
-head.scale.set(1.06,0.94,0.96);
-part(new THREE.CapsuleGeometry(0.215,0.24,10,18),furMat,body).scale.set(1.16,1,0.92);
-part(new THREE.SphereGeometry(0.155,20,16),bellyMat,body,0,-0.03,-0.175).scale.set(0.86,1.38,0.25);
+// corps en forme de poire avec le ventre crème
+const profile=[[0.001,-0.34],[0.17,-0.31],[0.245,-0.2],[0.255,-0.08],[0.215,0.07],[0.165,0.2],[0.11,0.3],[0.08,0.4]];
+part(new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),40),torsoMat,body);
+// tête
+const head=new THREE.Group(); head.position.y=0.54; body.add(head);
+part(ball(0.2),furMat,head).scale.set(1.08,0.96,0.98);
+part(ball(0.11),skin(2),head,0,-0.065,-0.108).scale.set(1.25,0.8,0.85);
+const glossy=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
+for(const s of [-1,1]){
+  const eye=new THREE.Group(); eye.position.set(s*0.092,0.045,-0.16); eye.rotation.y=-s*0.3; head.add(eye);
+  part(ball(0.064),furMat,eye,0,0,0.014).scale.set(1.05,1.05,0.7);
+  part(ball(0.055),glossy(0xf5f4ec),eye,0,0,-0.008).scale.set(1,1,0.8);
+  part(ball(0.033),glossy(0x6b4320),eye,0,0,-0.042).scale.z=0.35;
+  part(ball(0.021),glossy(0x0a0806),eye,0,0,-0.05).scale.z=0.35;
+  part(ball(0.007),new THREE.MeshBasicMaterial({color:0xffffff}),eye,-0.01,0.012,-0.058);
+}
+// bouche en forme de chapeau
+const lips=new THREE.MeshBasicMaterial({color:0x111111});
+for(const s of [-1,1]){
+  part(new THREE.CapsuleGeometry(0.005,0.035,4,8),lips,head,s*0.015,-0.058,-0.206).rotation.z=s*(Math.PI/2-0.6);
+}
+// visible seulement dans le miroir (sinon les yeux gênent la vue)
+head.visible=false;
+const reflect=mirror.onBeforeRender;
+mirror.onBeforeRender=function(...args){head.visible=true; reflect.apply(this,args); head.visible=false;};
 
 function finger(len,r,sign){
   const pivot=new THREE.Group(), joint=new THREE.Group(), a=len*0.52, b=len*0.42;
@@ -162,6 +184,7 @@ function finger(len,r,sign){
   joint.position.y=-(a+r*0.6); pivot.add(joint);
   part(new THREE.SphereGeometry(r*0.98,6,6),furMat,joint);
   part(new THREE.CapsuleGeometry(r*0.86,b,4,8),furMat,joint,sign*0.004,-(b/2+r*0.5),0);
+  part(ball(r*1.35),furMat,joint,sign*0.004,-(b+r*0.9),0);
   return {pivot,joint};
 }
 const hands={};
@@ -175,7 +198,7 @@ for(const [side,sign] of [['left',-1],['right',1]]){
   anchor.add(thumb.pivot,index.pivot,middle.pivot);
   const light=new THREE.MeshBasicMaterial({color:0xff3b3b});
   part(new THREE.SphereGeometry(0.014,6,6),light,anchor,0,0.055,0.01);
-  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.18,0.27,-0.02); body.add(shoulder);
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.14,0.22,0); body.add(shoulder);
   const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; scene.add(arm);
   hands[side]={sign,anchor,thumb,index,middle,light,shoulder,arm,connected:false,trigger:0,squeeze:0,press:0,
     now:new THREE.Vector3(),prev:new THREE.Vector3(),had:false,touching:false};
@@ -188,11 +211,11 @@ function updateHand(h){
   index.pivot.rotation.x=-0.22-1.05*h.trigger; index.joint.rotation.x=-1.05*h.trigger;
   middle.pivot.rotation.x=-0.24-1.1*h.squeeze; middle.joint.rotation.x=-1.1*h.squeeze;
   const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
-  const side=new THREE.Vector3(sign*0.19,0,-0.04).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+  const side=new THREE.Vector3(sign*0.2,0,0).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
   const mid=a.clone().lerp(b,0.42).add(side);
-  mid.y=Math.max(a.y+0.03,mid.y+0.12);
+  mid.y+=0.08;
   h.arm.geometry.dispose();
-  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,mid,b]),14,0.062,10);
+  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,mid,b]),18,0.052,10);
 }
 
 // ---------- MANETTES ----------
@@ -239,30 +262,31 @@ function move(dt){
     } else h.anchor.position.set(camera.position.x+h.sign*0.34,camera.position.y-0.5,camera.position.z-0.3);
     h.light.color.setHex(h.touching?0x4dff7a:0xff3b3b);
     if(h.touching){
-      holding=true;
+      if(h.now.y>0.2) holding=true;
       if(h.had){ push.add(delta.subVectors(h.prev,h.now).clampLength(0,0.14)); pushing++; }
     }
     h.had=h.touching;
   }
   if(pushing) rig.position.addScaledVector(push,1/pushing);
-  if(holding) velY=0;
+  if(holding || push.y>0.002) velY=0;
   else { velY-=9.81*dt; rig.position.y+=velY*dt; }
 
   turnWait-=dt;
   if(turnWait<=0 && Math.abs(turnX)>0.6){ rig.rotation.y-=Math.sign(turnX)*Math.PI/4; turnWait=0.28; }
 
   const p=rig.position;
+  const lift=Math.max(0,camera.position.y-0.8); // hauteur entre le sol réel et le bas du corps
   p.x=THREE.MathUtils.clamp(p.x,-0.88,0.88);
   p.z=THREE.MathUtils.clamp(p.z,-1.88,1.62);
   let ground=0;
   for(const b of obstacles){
     const dx=p.x-THREE.MathUtils.clamp(p.x,b.min.x,b.max.x), dz=p.z-THREE.MathUtils.clamp(p.z,b.min.z,b.max.z);
     const d=Math.hypot(dx,dz);
-    if(p.y>b.max.y-0.15){ if(d<0.12) ground=Math.max(ground,b.max.y); }
+    if(p.y+lift>b.max.y-0.15){ if(d<0.12) ground=Math.max(ground,b.max.y); }
     else if(d<0.26 && d>0){ p.x+=dx/d*(0.26-d); p.z+=dz/d*(0.26-d); }
   }
-  if(p.y<=ground){ p.y=ground; velY=0; }
-  p.y=Math.min(p.y,Math.max(0,2.2-camera.position.y));
+  if(p.y+lift<=ground){ p.y=ground-lift; velY=0; }
+  p.y=Math.min(p.y,2.2-camera.position.y);
 
   rig.updateMatrixWorld(true);
   for(const h of Object.values(hands)) if(h.touching) h.anchor.getWorldPosition(h.prev);
@@ -276,6 +300,10 @@ function loop(time,frame){
   readControllers(frame);
   move(dt);
   rig.updateMatrixWorld(true);
+  for(const h of Object.values(hands)){
+    const y=h.anchor.getWorldPosition(h.now).y;
+    if(y<0.05) h.anchor.position.y+=0.05-y;
+  }
   for(const h of Object.values(hands)) updateHand(h);
   renderer.render(scene,camera);
 }
