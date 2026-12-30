@@ -3,667 +3,294 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Secteur 6 · VR Only</title>
+<title>Secteur 6</title>
 <style>
-  body { margin:0; overflow:hidden; background:#000; color:#d8d0b8; font-family:Courier New,monospace; touch-action:none; }
-  canvas { display:none; }
-  body.xr-active canvas { display:block; }
-  #pc-block {
-    position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:14px; padding:24px; text-align:center; background:#020304;
-  }
-  body.xr-active #pc-block { display:none; }
-  #info { position:fixed; top:12px; left:12px; pointer-events:none; font-size:13px; text-shadow:0 1px 3px #000; line-height:1.4; max-width:70vw; display:none; z-index:10; }
-  body.xr-active #info { display:block; }
-  #xr-btn {
-    background:rgba(2,18,6,0.9); color:#4dff7a; border:1px solid #4dff7a;
-    padding:10px 18px; font-family:Courier New,monospace; font-size:13px;
-    cursor:pointer; letter-spacing:1px; display:none;
-  }
-  #xr-btn:hover { background:#4dff7a; color:#021206; }
+body{margin:0;background:#020304;color:#d8d0b8;font-family:Courier New,monospace;text-align:center}
+canvas{display:none}
+#ui{padding:30vh 20px}
+button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;padding:12px 20px;font:14px Courier New}
 </style>
 <script type="importmap">
-{"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-}}
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser / Tenir · Sans contact = Gravité · Joystick D = Tourner</div>
-<div id="pc-block">
-  <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
-  <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
-  <button id="xr-btn">[ ENTRER EN VR ]</button>
-</div>
-
+<div id="ui"><p>SECTEUR 6 — VERSION VR</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {Reflector} from 'three/addons/objects/Reflector.js';
 
-const statusEl = document.getElementById('xr-status');
-const xrBtn = document.getElementById('xr-btn');
-const infoEl = document.getElementById('info');
-const baseInfo = infoEl.innerHTML;
+const statusEl=document.getElementById('status'), btn=document.getElementById('btn'), ui=document.getElementById('ui');
+addEventListener('error',e=>{statusEl.textContent='Erreur : '+e.message});
 
-function reportError(label, err) {
-  const msg = err?.message || String(err);
-  console.error(label, err);
-  infoEl.innerHTML = `${baseInfo}<br><span style="color:#ff6b6b">[${label}] ${msg}</span>`;
-}
-addEventListener('error', e => reportError('ERR', e.error || e.message));
-addEventListener('unhandledrejection', e => reportError('PROMISE', e.reason));
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local-floor');
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;
+renderer.shadowMap.enabled=true;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
-
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x020304);
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 50);
-
-const rig = new THREE.Group();
-rig.position.set(0, 0, 0.6);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x020304);
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.08,50);
+const rig=new THREE.Group(), bodyRoot=new THREE.Group();
+rig.add(camera,bodyRoot);
 scene.add(rig);
-rig.add(camera);
 
-const bodyRoot = new THREE.Group();
-rig.add(bodyRoot);
-
-let currentSession = null;
-
-function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  if (isColor) t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry);
-  t.anisotropy = 4;
+// ---------- TEXTURES ----------
+function tex(size,draw,rx=1,ry=1){
+  const c=document.createElement('canvas'); c.width=c.height=size;
+  draw(c.getContext('2d'),size);
+  const t=new THREE.CanvasTexture(c);
+  t.colorSpace=THREE.SRGBColorSpace;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.repeat.set(rx,ry); t.anisotropy=4;
   return t;
 }
-
-function makeFurNoiseTexture(baseHex, grainHex, rx = 3, ry = 3, size = 256) {
-  return canvasTex(size, size, (g, w, h) => {
-    g.fillStyle = baseHex;
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 4200; i++) {
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      const len = 4 + Math.random() * 10;
-      const ang = (Math.random() - 0.5) * 0.6 + Math.PI * 0.5;
-      g.strokeStyle = grainHex;
-      g.globalAlpha = 0.08 + Math.random() * 0.14;
-      g.lineWidth = 1.2;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      g.stroke();
+const rnd=Math.random;
+function grime(base,rust,rx,ry){
+  return tex(256,(g,s)=>{
+    g.fillStyle=base; g.fillRect(0,0,s,s);
+    for(let i=0;i<2500;i++){g.fillStyle=`rgba(0,0,0,${rnd()*0.15})`; g.fillRect(rnd()*s,rnd()*s,3,3);}
+    for(let i=0;i<rust;i++){
+      const x=rnd()*s,y=rnd()*s,gr=g.createLinearGradient(x,y,x,y+90);
+      gr.addColorStop(0,'rgba(115,48,18,.65)'); gr.addColorStop(1,'rgba(90,38,14,0)');
+      g.fillStyle=gr; g.fillRect(x,y,4,90);
     }
-    g.globalAlpha = 1;
-  }, rx, ry, true);
+  },rx,ry);
 }
-
-function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 256) {
-  const colorMap = canvasTex(size, size, (g, w, h) => {
-    g.fillStyle = base; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2500; i++) {
-      const a = Math.random() * 0.14;
-      g.fillStyle = Math.random() > 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.35})`;
-      g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
-    }
-    for (let i = 0; i < rust; i++) {
-      const x = Math.random() * w, y = Math.random() * h, len = 40 + Math.random() * 90;
-      const gr = g.createLinearGradient(x, y, x, y + len);
-      gr.addColorStop(0, 'rgba(115,48,18,0.65)'); gr.addColorStop(1, 'rgba(90,38,14,0)');
-      g.fillStyle = gr; g.fillRect(x, y, 4, len);
-    }
-  }, rx, ry, true);
-  return { colorMap };
+function fur(base,line,rep){
+  return tex(256,(g,s)=>{
+    g.fillStyle=base; g.fillRect(0,0,s,s);
+    g.strokeStyle=line; g.globalAlpha=0.2;
+    for(let i=0;i<4000;i++){const x=rnd()*s,y=rnd()*s; g.beginPath(); g.moveTo(x,y); g.lineTo(x+rnd()*3-1.5,y+4+rnd()*9); g.stroke();}
+  },rep,rep);
 }
+const mat=(map,rough=0.7,metal=0.1,color=0xffffff)=>new THREE.MeshStandardMaterial({map,color,roughness:rough,metalness:metal});
+const wall=mat(grime('#59625c',16,2,1),0.72,0.4);
+const floor=mat(tex(256,g=>{
+  g.fillStyle='#3f4245'; g.fillRect(0,0,256,256);
+  g.strokeStyle='#7f8387'; g.lineWidth=6;
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){const cx=x*32+16,cy=y*32+16,d=(x+y)%2?9:-9; g.beginPath(); g.moveTo(cx-9,cy-d); g.lineTo(cx+9,cy+d); g.stroke();}
+},2,4),0.65,0.6);
+const dark=mat(null,0.5,0.7,0x222426);
+const wood=mat(grime('#6a4a2e',0),0.82,0);
+const beige=mat(grime('#cfc3a0',3),0.55,0.05);
 
-function makeFloorMaps(rx = 2, ry = 4) {
-  const colorMap = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#3f4245'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#7f8387'; g.lineWidth = 6;
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      const cx = x * 32 + 16, cy = y * 32 + 16, d = (x + y) % 2 ? 9 : -9;
-      g.beginPath(); g.moveTo(cx - 9, cy - d); g.lineTo(cx + 9, cy + d); g.stroke();
-    }
-  }, rx, ry, true);
-  return { colorMap };
-}
-
-function makeFaceTexture() {
-  return canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#478f3e';
-    g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 6500; i++) {
-      const x = Math.random() * w;
-      const y = Math.random() * h;
-      const len = 5 + Math.random() * 14;
-      g.strokeStyle = Math.random() > 0.5 ? '#66ad58' : '#2d6328';
-      g.globalAlpha = 0.14;
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (Math.random() - 0.5) * 4, y + len);
-      g.stroke();
-    }
-    g.globalAlpha = 1;
-
-    for (const cx of [174, 338]) {
-      const cy = 228;
-      g.fillStyle = '#2d5c2a';
-      g.beginPath(); g.ellipse(cx, cy, 78, 72, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#f5f4ec';
-      g.beginPath(); g.ellipse(cx, cy, 66, 62, 0, 0, Math.PI * 2); g.fill();
-      const iris = g.createRadialGradient(cx, cy + 4, 8, cx, cy, 42);
-      iris.addColorStop(0, '#5a3b22');
-      iris.addColorStop(0.75, '#7c5330');
-      iris.addColorStop(1, '#2b1b0e');
-      g.fillStyle = iris;
-      g.beginPath(); g.arc(cx, cy + 4, 40, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#111412';
-      g.beginPath(); g.arc(cx, cy + 6, 23, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#ffffff';
-      g.beginPath(); g.arc(cx - 14, cy - 12, 12, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.arc(cx + 16, cy + 16, 5, 0, Math.PI * 2); g.fill();
-    }
-
-    g.strokeStyle = '#1d2b1c';
-    g.lineWidth = 14;
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-    g.moveTo(212, 336);
-    g.lineTo(256, 294);
-    g.lineTo(300, 336);
-    g.stroke();
-  }, 1, 1, true);
-}
-
-const mat = (color, rough = 0.7, metal = 0.1, maps = null) =>
-  new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, map: maps?.colorMap ?? null });
-
-const wall = mat(0xffffff, 0.72, 0.42, makeGrimeMaps('#59625c', 16, 2, 1, 256));
-const floor = mat(0xffffff, 0.65, 0.65, makeFloorMaps(2, 4));
-const dark = mat(0x222426, 0.5, 0.72);
-const wood = mat(0xffffff, 0.82, 0.0, makeGrimeMaps('#6a4a2e', 0, 1, 1, 128));
-const beige = mat(0xffffff, 0.55, 0.05, makeGrimeMaps('#cfc3a0', 3, 1, 1, 128));
-
-const touchBoxes = [];
-const obstacleBoxes = [];
-function box(w, h, d, m, x, y, z, r = 0, parent = scene, isTouch = false, isObstacle = false) {
-  const geo = r ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
-  const o = new THREE.Mesh(geo, m);
-  o.position.set(x, y, z);
-  o.castShadow = o.receiveShadow = true;
-  parent.add(o);
-  if (isTouch || isObstacle) {
-    o.updateMatrixWorld(true);
-    const b = new THREE.Box3().setFromObject(o);
-    if (isTouch) touchBoxes.push(b);
-    if (isObstacle) obstacleBoxes.push(b);
-  }
+// ---------- DÉCOR ----------
+const touchBoxes=[], obstacles=[];
+function solid(o,touch,block){
+  o.castShadow=o.receiveShadow=true;
+  scene.add(o);
+  const b=new THREE.Box3().setFromObject(o);
+  if(touch) touchBoxes.push(b);
+  if(block) obstacles.push(b);
   return o;
 }
+function box(w,h,d,m,x,y,z,touch=true,block=false){
+  const o=new THREE.Mesh(new RoundedBoxGeometry(w,h,d,2,0.01),m);
+  o.position.set(x,y,z);
+  return solid(o,touch,block);
+}
+box(2.5,0.1,5.1,floor,0,-0.05,-0.5);
+box(2.5,0.1,5.1,wall,0,2.35,-0.5,false);
+box(0.1,2.3,5,wall,-1.25,1.15,-0.5);
+box(0.1,2.3,5,wall,1.25,1.15,-0.5);
+box(2.4,2.3,0.1,wall,0,1.15,-3.05);
+for(const s of [-1,1]) box(1.18,2.3,0.08,wall,s*0.6,1.15,2.05);
 
-box(2.5, 0.1, 5.1, floor, 0, -0.05, -0.5, 0, scene, true, false);
-box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, false, false);
-box(0.1, 2.3, 5, wall, -1.25, 1.15, -0.5, 0, scene, true, false);
-box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true, false);
-box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true, false);
-for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true, false);
-
-box(0.05, 1.48, 1.68, dark, -1.185, 1.25, -0.55, 0.02, scene, false, false);
-const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
-  clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0xc8d4cc
-});
-mirror.rotation.y = Math.PI * 0.5;
-mirror.position.set(-1.155, 1.25, -0.55);
+box(0.05,1.48,1.68,dark,-1.185,1.25,-0.55,false);
+const mirror=new Reflector(new THREE.PlaneGeometry(1.58,1.38),{textureWidth:512,textureHeight:512,color:0xc8d4cc});
+mirror.rotation.y=Math.PI/2;
+mirror.position.set(-1.155,1.25,-0.55);
 scene.add(mirror);
 
-box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true, true);
-box(0.56, 0.46, 0.14, beige, -0.1, 1.14, -2.55, 0.03, scene, true, false);
-
-const screenCanvas = document.createElement('canvas');
-screenCanvas.width = 256; screenCanvas.height = 192;
-const sg = screenCanvas.getContext('2d');
-const screenTex = new THREE.CanvasTexture(screenCanvas);
-screenTex.colorSpace = THREE.SRGBColorSpace;
-const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.43, 0.32), new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false }));
-screen.position.set(-0.1, 1.16, -2.466);
+// Bureau et PC rétro
+box(1.5,0.07,0.7,wood,0,0.78,-2.6,true,true);
+box(0.56,0.46,0.14,beige,-0.1,1.14,-2.55);
+box(0.46,0.38,0.3,beige,-0.1,1.14,-2.76,false);
+box(0.22,0.48,0.46,beige,0.48,1.055,-2.65);
+box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
+const screenTex=tex(256,g=>{
+  g.fillStyle='#021206'; g.fillRect(0,0,256,256);
+  g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
+  g.font='18px Courier New'; g.fillText('GRAVITE OK',30,130); g.fillText('> _',30,180);
+});
+const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
+screen.position.set(-0.1,1.16,-2.466);
 scene.add(screen);
 
-function drawScreen(cursor) {
-  sg.fillStyle = '#021206'; sg.fillRect(0, 0, 256, 192);
-  sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
-  sg.fillText('SECTEUR 6', 18, 48);
-  sg.font = '16px Courier New';
-  sg.fillText('GRAVITE OK', 18, 86);
-  sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
-  screenTex.needsUpdate = true;
-}
-drawScreen(true);
+for(const [s,x,y,z] of [[0.6,-0.85,0.3,-0.6],[0.45,-0.9,0.825,-0.65],[0.55,0.88,0.275,0.9]]) box(s,s,s,wood,x,y,z,true,true);
+const barrel=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,20),mat(null,0.5,0.5,0xb08a12));
+barrel.position.set(0.85,0.4,-1.4);
+solid(barrel,true,true);
 
-for (const [s, x, y, z] of [[0.6, -0.85, 0.3, -0.6], [0.45, -0.9, 0.825, -0.65], [0.55, 0.88, 0.275, 0.9]]) {
-  box(s, s, s, wood, x, y, z, 0.02, scene, true, true);
-}
-const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.8, 20), mat(0xb08a12, 0.5, 0.5));
-barrel.position.set(0.85, 0.4, -1.4);
-barrel.castShadow = barrel.receiveShadow = true;
-scene.add(barrel);
-barrel.updateMatrixWorld(true);
-const barrelBox = new THREE.Box3().setFromObject(barrel);
-touchBoxes.push(barrelBox);
-obstacleBoxes.push(barrelBox);
-
-scene.add(new THREE.HemisphereLight(0x6c8294, 0x1a140b, 1.0));
-const lamp = new THREE.PointLight(0xffdfa8, 5.5, 8.5);
-lamp.position.set(0, 2.1, 0);
+scene.add(new THREE.HemisphereLight(0x6c8294,0x1a140b,1));
+const lamp=new THREE.PointLight(0xffdfa8,5.5,8.5);
+lamp.position.set(0,2.1,0);
 scene.add(lamp);
 
-// --- PERSONNAGE (conservé tel quel en attendant) ---
-const furTex = makeFurNoiseTexture('#4a9140', '#2b5925', 3, 3, 256);
-const furMat = new THREE.MeshStandardMaterial({ map: furTex, roughness: 0.92, metalness: 0.0 });
-const bellyTex = makeFurNoiseTexture('#ebe3cb', '#cfc3a5', 2, 2, 256);
-const bellyMat = new THREE.MeshStandardMaterial({ map: bellyTex, roughness: 0.9, metalness: 0.0 });
-const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), roughness: 0.86, metalness: 0.0 });
+// ---------- PERSONNAGE ----------
+const furMat=mat(fur('#4a9140','#2b5925',3),0.92,0);
+const bellyMat=mat(fur('#ebe3cb','#cfc3a5',2),0.9,0);
+const faceMat=mat(tex(512,g=>{
+  g.fillStyle='#478f3e'; g.fillRect(0,0,512,512);
+  const disc=(x,y,r,c)=>{g.fillStyle=c; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();};
+  for(const x of [174,338]){
+    disc(x,228,76,'#2d5c2a'); disc(x,228,64,'#f5f4ec'); disc(x,232,40,'#7c5330');
+    disc(x,234,23,'#111412'); disc(x-14,216,12,'#fff'); disc(x+16,244,5,'#fff');
+  }
+  g.strokeStyle='#1d2b1c'; g.lineWidth=14; g.lineCap='round';
+  g.beginPath(); g.moveTo(212,336); g.lineTo(256,294); g.lineTo(300,336); g.stroke();
+}),0.86,0);
 
-const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.46, 0.06);
-bodyRoot.add(bodyGroup);
+function part(geo,m,parent,x=0,y=0,z=0){
+  const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.castShadow=true; parent.add(o); return o;
+}
+const body=new THREE.Group();
+body.position.set(0,-0.46,0.06);
+bodyRoot.add(body);
+part(new THREE.CylinderGeometry(0.11,0.135,0.16,16),furMat,body,0,0.34,0);
+const head=part(new THREE.SphereGeometry(0.21,24,20),faceMat,body,0,0.54,0);
+head.scale.set(1.06,0.94,0.96);
+part(new THREE.CapsuleGeometry(0.215,0.24,10,18),furMat,body).scale.set(1.16,1,0.92);
+part(new THREE.SphereGeometry(0.155,20,16),bellyMat,body,0,-0.03,-0.175).scale.set(0.86,1.38,0.25);
 
-const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.135, 0.16, 16), furMat);
-neckMesh.position.set(0, 0.34, 0);
-neckMesh.castShadow = true;
-bodyGroup.add(neckMesh);
+function finger(len,r,sign){
+  const pivot=new THREE.Group(), joint=new THREE.Group(), a=len*0.52, b=len*0.42;
+  part(new THREE.CapsuleGeometry(r,a,4,8),furMat,pivot,0,-(a/2+r*0.4),0);
+  joint.position.y=-(a+r*0.6); pivot.add(joint);
+  part(new THREE.SphereGeometry(r*0.98,6,6),furMat,joint);
+  part(new THREE.CapsuleGeometry(r*0.86,b,4,8),furMat,joint,sign*0.004,-(b/2+r*0.5),0);
+  return {pivot,joint};
+}
+const hands={};
+for(const [side,sign] of [['left',-1],['right',1]]){
+  const anchor=new THREE.Group(); rig.add(anchor);
+  part(new THREE.SphereGeometry(0.068,10,8),furMat,anchor).scale.set(1.18,0.52,1.25);
+  const thumb=finger(0.076,0.023,sign), index=finger(0.09,0.021,sign), middle=finger(0.096,0.022,sign);
+  thumb.pivot.position.set(sign*0.072,-0.005,-0.015);
+  index.pivot.position.set(sign*0.035,-0.022,-0.066);
+  middle.pivot.position.set(-sign*0.021,-0.022,-0.062);
+  anchor.add(thumb.pivot,index.pivot,middle.pivot);
+  const light=new THREE.MeshBasicMaterial({color:0xff3b3b});
+  part(new THREE.SphereGeometry(0.014,6,6),light,anchor,0,0.055,0.01);
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.18,0.27,-0.02); body.add(shoulder);
+  const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; scene.add(arm);
+  hands[side]={sign,anchor,thumb,index,middle,light,shoulder,arm,connected:false,trigger:0,squeeze:0,press:0,
+    now:new THREE.Vector3(),prev:new THREE.Vector3(),had:false,touching:false};
+}
 
-const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.21, 24, 20), faceMat);
-headMesh.scale.set(1.06, 0.94, 0.96);
-headMesh.position.set(0, 0.54, 0);
-headMesh.castShadow = true;
-bodyGroup.add(headMesh);
+function updateHand(h){
+  const {sign,thumb,index,middle}=h;
+  thumb.pivot.rotation.set(-0.25-0.6*h.press,0,sign*(-0.95+0.7*h.press));
+  thumb.joint.rotation.x=-0.65*h.press;
+  index.pivot.rotation.x=-0.22-1.05*h.trigger; index.joint.rotation.x=-1.05*h.trigger;
+  middle.pivot.rotation.x=-0.24-1.1*h.squeeze; middle.joint.rotation.x=-1.1*h.squeeze;
+  const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
+  const side=new THREE.Vector3(sign*0.19,0,-0.04).applyQuaternion(body.getWorldQuaternion(new THREE.Quaternion()));
+  const mid=a.clone().lerp(b,0.42).add(side);
+  mid.y=Math.max(a.y+0.03,mid.y+0.12);
+  h.arm.geometry.dispose();
+  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,mid,b]),14,0.062,10);
+}
 
-const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.215, 0.24, 10, 18), furMat);
-torsoMesh.scale.set(1.16, 1.0, 0.92);
-torsoMesh.castShadow = true;
-bodyGroup.add(torsoMesh);
-
-const bellyOval = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), bellyMat);
-bellyOval.scale.set(0.86, 1.38, 0.25);
-bellyOval.position.set(0, -0.03, -0.175);
-bodyGroup.add(bellyOval);
-
-const armAnchors = { left: new THREE.Object3D(), right: new THREE.Object3D() };
-armAnchors.left.position.set(-0.18, 0.27, -0.02);
-armAnchors.right.position.set( 0.18, 0.27, -0.02);
-bodyGroup.add(armAnchors.left, armAnchors.right);
-
-const armCurvePts = {
-  left: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
-  right: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
-};
-const armLimbs = { left: null, right: null };
-const tmpStartWorld = new THREE.Vector3();
-const tmpMidWorld = new THREE.Vector3();
-const tmpHandWorld = new THREE.Vector3();
-
-function updateCurvedArm(side) {
-  const sign = side === 'left' ? -1 : 1;
-  armAnchors[side].updateMatrixWorld(true);
-  handAnchors[side].updateMatrixWorld(true);
-  armAnchors[side].getWorldPosition(tmpStartWorld);
-  handAnchors[side].getWorldPosition(tmpHandWorld);
-
-  tmpMidWorld.lerpVectors(tmpStartWorld, tmpHandWorld, 0.42);
-  tmpMidWorld.x += sign * 0.19;
-  tmpMidWorld.y = Math.max(tmpStartWorld.y + 0.03, tmpMidWorld.y + 0.12);
-  tmpMidWorld.z -= 0.04;
-
-  const pts = armCurvePts[side];
-  pts[0].copy(tmpStartWorld);
-  pts[1].copy(tmpMidWorld);
-  pts[2].copy(tmpHandWorld);
-
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const geo = new THREE.TubeGeometry(curve, 14, 0.062, 10, false);
-  if (!armLimbs[side]) {
-    armLimbs[side] = new THREE.Mesh(geo, furMat);
-    armLimbs[side].castShadow = true;
-    scene.add(armLimbs[side]);
-  } else {
-    armLimbs[side].geometry.dispose();
-    armLimbs[side].geometry = geo;
+// ---------- MANETTES ----------
+let turnX=0, turnWait=0, velY=0;
+function readControllers(frame){
+  const ref=renderer.xr.getReferenceSpace();
+  turnX=0;
+  for(const h of Object.values(hands)) h.connected=false;
+  for(const src of renderer.xr.getSession().inputSources){
+    const h=hands[src.handedness];
+    const pose=h && frame.getPose(src.gripSpace||src.targetRaySpace,ref);
+    if(!pose) continue;
+    h.anchor.position.copy(pose.transform.position);
+    h.anchor.quaternion.copy(pose.transform.orientation);
+    h.connected=true;
+    const gp=src.gamepad;
+    if(!gp) continue;
+    h.trigger=gp.buttons[0]?.value??0;
+    h.squeeze=gp.buttons[1]?.value??0;
+    h.press=(gp.buttons[3]?.touched||gp.buttons[4]?.touched)?1:0;
+    if(src.handedness==='right') turnX=gp.axes[2]??0;
   }
 }
 
-function makeOrganicFinger(length, radius, sideSign) {
-  const pivot = new THREE.Group();
-  const seg1Len = length * 0.52;
-  const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(radius, seg1Len, 4, 8), furMat);
-  seg1.position.set(0, -(seg1Len * 0.5 + radius * 0.4), 0);
-
-  const joint = new THREE.Group();
-  joint.position.set(0, -(seg1Len + radius * 0.6), 0);
-  joint.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 0.98, 6, 6), furMat));
-
-  const seg2Len = length * 0.42;
-  const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(radius * 0.86, seg2Len, 4, 8), furMat);
-  seg2.position.set(sideSign * 0.004, -(seg2Len * 0.5 + radius * 0.5), 0);
-  joint.add(seg2);
-
-  pivot.add(seg1, joint);
-  return { pivot, joint };
+// ---------- DÉPLACEMENT ET GRAVITÉ ----------
+const sphere=new THREE.Sphere(), push=new THREE.Vector3(), delta=new THREE.Vector3(), euler=new THREE.Euler();
+function isTouching(p){
+  if(p.y<=0.15) return true;
+  sphere.set(p,0.12);
+  return touchBoxes.some(b=>b.intersectsSphere(sphere));
 }
-
-function makeThreeFingerHand(side) {
-  const sign = side === 'left' ? -1 : 1;
-  const hand = new THREE.Group();
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), furMat);
-  palm.scale.set(1.18, 0.52, 1.25); hand.add(palm);
-
-  const thumb = makeOrganicFinger(0.076, 0.023, sign);
-  thumb.pivot.position.set(sign * 0.072, -0.005, -0.015);
-  thumb.pivot.rotation.set(-0.25, 0, sign * -0.95);
-  hand.add(thumb.pivot);
-
-  const index = makeOrganicFinger(0.090, 0.021, sign);
-  index.pivot.position.set(sign * 0.035, -0.022, -0.066);
-  index.pivot.rotation.x = -0.22;
-  hand.add(index.pivot);
-
-  const middle = makeOrganicFinger(0.096, 0.022, sign);
-  middle.pivot.position.set(-sign * 0.021, -0.022, -0.062);
-  middle.pivot.rotation.x = -0.24;
-  hand.add(middle.pivot);
-
-  const ringGeo = new THREE.TorusGeometry(0.095, 0.008, 8, 24);
-  ringGeo.rotateX(Math.PI * 0.5);
-  const contactRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6 }));
-  hand.add(contactRing);
-
-  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
-  indicator.position.set(0, 0.055, 0.01);
-  hand.add(indicator);
-  return { group: hand, thumb, index, middle, indicator, contactRing };
-}
-
-const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHand('right') };
-const handAnchors = { left: new THREE.Group(), right: new THREE.Group() };
-handAnchors.left.add(handNodes.left.group);
-handAnchors.right.add(handNodes.right.group);
-rig.add(handAnchors.left, handAnchors.right);
-
-const inputStates = {
-  left:  { connected: false, trigger: 0, squeeze: 0, thumb: 0 },
-  right: { connected: false, trigger: 0, squeeze: 0, thumb: 0, turnX: 0 }
-};
-const prevConnected = { left: false, right: false };
-const gripMatrix = new THREE.Matrix4(), gripPos = new THREE.Vector3(), gripQuat = new THREE.Quaternion(), gripScale = new THREE.Vector3();
-
-function setDefaultHand(side) {
-  const sign = side === 'left' ? -1 : 1;
-  handAnchors[side].position.set(camera.position.x + sign * 0.34, Math.max(0.55, camera.position.y - 0.35), camera.position.z - 0.42);
-  handAnchors[side].rotation.set(0.35, 0, 0);
-}
-
-function syncXRControllers(frame) {
-  const session = renderer.xr.getSession();
-  const refSpace = renderer.xr.getReferenceSpace();
-  inputStates.left.connected = inputStates.right.connected = false;
-  inputStates.right.turnX = 0;
-
-  if (!session || !refSpace || !frame) {
-    prevConnected.left = prevConnected.right = false;
-    return;
-  }
-  for (const source of session.inputSources) {
-    const side = source.handedness;
-    if (side !== 'left' && side !== 'right') continue;
-    const space = source.gripSpace || source.targetRaySpace;
-    if (!space) continue;
-    const pose = frame.getPose(space, refSpace);
-    if (!pose) continue;
-    gripMatrix.fromArray(pose.transform.matrix);
-    gripMatrix.decompose(gripPos, gripQuat, gripScale);
-    handAnchors[side].position.copy(gripPos);
-    handAnchors[side].quaternion.copy(gripQuat);
-    inputStates[side].connected = true;
-
-    const gp = source.gamepad;
-    if (gp) {
-      if (gp.buttons) {
-        inputStates[side].trigger = gp.buttons[0]?.value ?? 0;
-        inputStates[side].squeeze = gp.buttons[1]?.value ?? 0;
-        const b3 = gp.buttons[3]?.pressed || gp.buttons[3]?.touched ? 1 : 0;
-        const b4 = gp.buttons[4]?.pressed || gp.buttons[4]?.touched ? 1 : 0;
-        inputStates[side].thumb = Math.max(b3, b4);
-      }
-      if (side === 'right' && gp.axes && gp.axes.length >= 4) {
-        inputStates.right.turnX = Math.abs(gp.axes[2]) > 0.35 ? gp.axes[2] : 0;
-      }
+function move(dt){
+  euler.setFromQuaternion(camera.quaternion,'YXZ');
+  bodyRoot.position.copy(camera.position);
+  bodyRoot.rotation.set(0,euler.y,0);
+  rig.updateMatrixWorld(true);
+  push.set(0,0,0);
+  let pushing=0, holding=false;
+  for(const h of Object.values(hands)){
+    h.touching=false;
+    if(h.connected){
+      h.anchor.getWorldPosition(h.now);
+      h.touching=isTouching(h.now);
+    } else h.anchor.position.set(camera.position.x+h.sign*0.34,camera.position.y-0.5,camera.position.z-0.3);
+    h.light.color.setHex(h.touching?0x4dff7a:0xff3b3b);
+    if(h.touching){
+      holding=true;
+      if(h.had){ push.add(delta.subVectors(h.prev,h.now).clampLength(0,0.14)); pushing++; }
     }
+    h.had=h.touching;
   }
-  for (const side of ['left', 'right']) {
-    if (!inputStates[side].connected || !prevConnected[side]) hasPrevTouch[side] = false;
-    prevConnected[side] = inputStates[side].connected;
+  if(pushing) rig.position.addScaledVector(push,1/pushing);
+  if(holding) velY=0;
+  else { velY-=9.81*dt; rig.position.y+=velY*dt; }
+
+  turnWait-=dt;
+  if(turnWait<=0 && Math.abs(turnX)>0.6){ rig.rotation.y-=Math.sign(turnX)*Math.PI/4; turnWait=0.28; }
+
+  const p=rig.position;
+  p.x=THREE.MathUtils.clamp(p.x,-0.88,0.88);
+  p.z=THREE.MathUtils.clamp(p.z,-1.88,1.62);
+  let ground=0;
+  for(const b of obstacles){
+    const dx=p.x-THREE.MathUtils.clamp(p.x,b.min.x,b.max.x), dz=p.z-THREE.MathUtils.clamp(p.z,b.min.z,b.max.z);
+    const d=Math.hypot(dx,dz);
+    if(p.y>b.max.y-0.15){ if(d<0.12) ground=Math.max(ground,b.max.y); }
+    else if(d<0.26 && d>0){ p.x+=dx/d*(0.26-d); p.z+=dz/d*(0.26-d); }
   }
-}
-
-function animateFingers(side) {
-  const st = inputStates[side], h = handNodes[side], sign = side === 'left' ? -1 : 1;
-  h.thumb.pivot.rotation.z = THREE.MathUtils.lerp(sign * -0.95, sign * -0.25, st.thumb);
-  h.thumb.pivot.rotation.x = THREE.MathUtils.lerp(-0.25, -0.85, st.thumb);
-  h.thumb.joint.rotation.x = -0.65 * st.thumb;
-  h.index.pivot.rotation.x = -0.22 - 1.05 * st.trigger;
-  h.index.joint.rotation.x = -1.05 * st.trigger;
-  h.middle.pivot.rotation.x = -0.24 - 1.1 * st.squeeze;
-  h.middle.joint.rotation.x = -1.1 * st.squeeze;
-}
-
-const handTouchRadius = 0.24;
-const handTouchFloorY = 0.35;
-const testSphere = new THREE.Sphere();
-const prevTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-const currTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
-const hasPrevTouch = { left: false, right: false };
-const sidePush = new THREE.Vector3();
-const totalPush = new THREE.Vector3();
-
-// --- GRAVITÉ & SUPPORT ---
-const GRAVITY = -9.81;
-let velY = 0;
-
-function isTouchingSurface(worldPos) {
-  if (worldPos.y <= handTouchFloorY) return true;
-  testSphere.set(worldPos, handTouchRadius);
-  for (let i = 0; i < touchBoxes.length; i++) {
-    if (touchBoxes[i].intersectsSphere(testSphere)) return true;
-  }
-  return false;
-}
-
-function getSupportY(x, z, currentY) {
-  let supportY = 0;
-  for (let i = 0; i < obstacleBoxes.length; i++) {
-    const b = obstacleBoxes[i];
-    if (x >= b.min.x - 0.12 && x <= b.max.x + 0.12 && z >= b.min.z - 0.12 && z <= b.max.z + 0.12) {
-      if (b.max.y <= currentY + 0.15 && b.max.y > supportY) {
-        supportY = b.max.y;
-      }
-    }
-  }
-  return supportY;
-}
-
-const localCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-let turnCooldown = 0;
-
-function resolveHorizontalCollisions(pos) {
-  pos.x = THREE.MathUtils.clamp(pos.x, -0.88, 0.88);
-  pos.z = THREE.MathUtils.clamp(pos.z, -1.88, 1.62);
-  const r = 0.26;
-  for (const b of obstacleBoxes) {
-    if (pos.y > b.max.y - 0.08) continue;
-    const cx = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x);
-    const cz = THREE.MathUtils.clamp(pos.z, b.min.z, b.max.z);
-    const dx = pos.x - cx, dz = pos.z - cz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < r * r) {
-      const d = Math.sqrt(d2) || 0.0001;
-      pos.x = cx + (dx / d) * r;
-      pos.z = cz + (dz / d) * r;
-    }
-  }
-}
-
-function updateLocomotion(dt) {
-  localCamEuler.setFromQuaternion(camera.quaternion, 'YXZ');
-  bodyRoot.position.set(camera.position.x, camera.position.y, camera.position.z);
-  bodyRoot.rotation.set(0, localCamEuler.y, 0);
+  if(p.y<=ground){ p.y=ground; velY=0; }
+  p.y=Math.min(p.y,Math.max(0,2.2-camera.position.y));
 
   rig.updateMatrixWorld(true);
-  totalPush.set(0, 0, 0);
-  let active = 0;
-  let anyHandTouching = false;
-
-  for (const side of ['left', 'right']) {
-    if (!inputStates[side].connected) {
-      setDefaultHand(side);
-      handNodes[side].indicator.material.color.setHex(0xff3b3b);
-      handNodes[side].contactRing.material.color.setHex(0xff3b3b);
-      hasPrevTouch[side] = false;
-      continue;
-    }
-    handAnchors[side].getWorldPosition(currTouchWorld[side]);
-    const touching = isTouchingSurface(currTouchWorld[side]);
-    const hex = touching ? 0x4dff7a : 0xff3b3b;
-    handNodes[side].indicator.material.color.setHex(hex);
-    handNodes[side].contactRing.material.color.setHex(hex);
-
-    if (touching) {
-      active++;
-      anyHandTouching = true;
-      if (hasPrevTouch[side]) {
-        sidePush.subVectors(prevTouchWorld[side], currTouchWorld[side]);
-        const len = sidePush.length();
-        if (len > 0.0004) {
-          if (len > 0.14) sidePush.multiplyScalar(0.14 / len);
-          totalPush.add(sidePush);
-        }
-      }
-      prevTouchWorld[side].copy(currTouchWorld[side]);
-      hasPrevTouch[side] = true;
-    } else {
-      hasPrevTouch[side] = false;
-    }
-  }
-
-  if (active > 0) {
-    rig.position.x += totalPush.x / active;
-    rig.position.z += totalPush.z / active;
-  }
-
-  // Gravité : tombe quand aucune main n'est posée sur une surface
-  if (anyHandTouching) {
-    velY = 0;
-  } else {
-    velY += GRAVITY * dt;
-    rig.position.y += velY * dt;
-    const groundY = getSupportY(rig.position.x, rig.position.z, rig.position.y);
-    if (rig.position.y <= groundY) {
-      rig.position.y = groundY;
-      velY = 0;
-    }
-  }
-
-  turnCooldown = Math.max(0, turnCooldown - dt);
-  if (turnCooldown === 0 && Math.abs(inputStates.right.turnX) > 0.6) {
-    rig.rotation.y -= Math.sign(inputStates.right.turnX) * (Math.PI / 4);
-    turnCooldown = 0.28;
-  }
-
-  resolveHorizontalCollisions(rig.position);
+  for(const h of Object.values(hands)) if(h.touching) h.anchor.getWorldPosition(h.prev);
 }
 
-const clock = new THREE.Clock();
-let lastBlink = -1;
-
-function xrFrame(time, frame) {
-  if (!renderer.xr.isPresenting) return;
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const t = clock.elapsedTime;
-
-  syncXRControllers(frame);
-  updateLocomotion(dt);
-
-  animateFingers('left'); animateFingers('right');
-  updateCurvedArm('left'); updateCurvedArm('right');
-
-  const blink = Math.floor(t * 2) % 2;
-  if (blink !== lastBlink) { lastBlink = blink; drawScreen(blink); }
-
-  renderer.render(scene, camera);
+// ---------- LANCEMENT ----------
+const clock=new THREE.Clock();
+function loop(time,frame){
+  if(!frame) return;
+  const dt=Math.min(clock.getDelta(),0.05);
+  readControllers(frame);
+  move(dt);
+  rig.updateMatrixWorld(true);
+  for(const h of Object.values(hands)) updateHand(h);
+  renderer.render(scene,camera);
 }
-
-async function initXR() {
-  if (!('xr' in navigator) || !navigator.xr.isSessionSupported) {
-    statusEl.textContent = 'WebXR indisponible sur cet appareil.';
-    return;
-  }
-  const ok = await navigator.xr.isSessionSupported('immersive-vr').catch(() => false);
-  if (!ok) {
-    statusEl.textContent = 'Casque VR non détecté (PC bloqué).';
-    return;
-  }
-  statusEl.textContent = 'Prêt pour Meta Quest 3S.';
-  xrBtn.style.display = 'inline-block';
-}
-initXR();
-
-xrBtn.addEventListener('click', async () => {
-  if (currentSession) {
-    try { await currentSession.end(); } catch (e) { reportError('VR_END', e); }
-    return;
-  }
-  try {
-    const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
-    currentSession = session;
-    document.body.classList.add('xr-active');
-    xrBtn.textContent = '[ QUITTER VR ]';
-    rig.position.set(0, 0, 0.6); rig.rotation.set(0, 0, 0);
-    velY = 0;
-    bodyRoot.position.set(0, 0, 0); bodyRoot.rotation.set(0, 0, 0);
-    hasPrevTouch.left = hasPrevTouch.right = false;
-
-    renderer.setAnimationLoop(xrFrame);
+const ok=navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(()=>false);
+statusEl.textContent=ok?'Prêt pour Meta Quest 3S.':'Casque VR non détecté.';
+if(ok) btn.style.display='inline-block';
+btn.addEventListener('click',async()=>{
+  try{
+    const session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
+    session.addEventListener('end',()=>{renderer.setAnimationLoop(null); renderer.domElement.style.display='none'; ui.style.display='block';});
+    rig.position.set(0,0,0.6); rig.rotation.set(0,0,0); velY=0;
+    ui.style.display='none'; renderer.domElement.style.display='block';
     await renderer.xr.setSession(session);
-
-    session.addEventListener('end', () => {
-      renderer.setAnimationLoop(null);
-      currentSession = null;
-      document.body.classList.remove('xr-active');
-      xrBtn.textContent = '[ ENTRER EN VR ]';
-    });
-  } catch (e) {
-    reportError('VR', e);
-  }
-});
-
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+    renderer.setAnimationLoop(loop);
+  }catch(e){ statusEl.textContent='Erreur VR : '+e.message; }
 });
 </script>
 </body>
