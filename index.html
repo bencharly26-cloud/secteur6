@@ -91,6 +91,27 @@ function canvasTex(w, h, draw, rx = 1, ry = 1, isColor = true) {
   return t;
 }
 
+function makeFurNoiseTexture(baseHex, grainHex, rx = 3, ry = 3, size = 256) {
+  return canvasTex(size, size, (g, w, h) => {
+    g.fillStyle = baseHex;
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4200; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      const len = 4 + Math.random() * 10;
+      const ang = (Math.random() - 0.5) * 0.6 + Math.PI * 0.5;
+      g.strokeStyle = grainHex;
+      g.globalAlpha = 0.08 + Math.random() * 0.14;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }, rx, ry, true);
+}
+
 function makeGrimeMaps(base, rust, rx = 1, ry = 1, size = 256) {
   const colorMap = canvasTex(size, size, (g, w, h) => {
     g.fillStyle = base; g.fillRect(0, 0, w, h);
@@ -122,23 +143,59 @@ function makeFloorMaps(rx = 2, ry = 4) {
 }
 
 function makeFaceTexture() {
-  return canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#2f7d24';
+  return canvasTex(512, 512, (g, w, h) => {
+    // Fourrure verte de base
+    g.fillStyle = '#478f3e';
     g.fillRect(0, 0, w, h);
-    for (const cx of [84, 172]) {
-      g.fillStyle = '#f4f6f2';
-      g.beginPath(); g.arc(cx, 108, 30, 0, Math.PI * 2); g.fill();
-      g.lineWidth = 6; g.strokeStyle = '#182218'; g.stroke();
-      g.fillStyle = '#182218';
-      g.beginPath(); g.arc(cx, 108, 12, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 6500; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      const len = 5 + Math.random() * 14;
+      g.strokeStyle = Math.random() > 0.5 ? '#66ad58' : '#2d6328';
+      g.globalAlpha = 0.14;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + (Math.random() - 0.5) * 4, y + len);
+      g.stroke();
     }
-    g.strokeStyle = '#182218';
-    g.lineWidth = 8;
+    g.globalAlpha = 1;
+
+    // Grands yeux expressifs inspirés de l'image de référence
+    for (const cx of [174, 338]) {
+      const cy = 228;
+      // Ombre de paupière / orbite
+      g.fillStyle = '#2d5c2a';
+      g.beginPath(); g.ellipse(cx, cy, 78, 72, 0, 0, Math.PI * 2); g.fill();
+      // Blanc de l'œil
+      g.fillStyle = '#f5f4ec';
+      g.beginPath(); g.ellipse(cx, cy, 66, 62, 0, 0, Math.PI * 2); g.fill();
+      // Iris brun chaud
+      const iris = g.createRadialGradient(cx, cy + 4, 8, cx, cy, 42);
+      iris.addColorStop(0, '#5a3b22');
+      iris.addColorStop(0.75, '#7c5330');
+      iris.addColorStop(1, '#2b1b0e');
+      g.fillStyle = iris;
+      g.beginPath(); g.arc(cx, cy + 4, 40, 0, Math.PI * 2); g.fill();
+      // Pupille
+      g.fillStyle = '#111412';
+      g.beginPath(); g.arc(cx, cy + 6, 23, 0, Math.PI * 2); g.fill();
+      // Reflet principal
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.arc(cx - 14, cy - 12, 12, 0, Math.PI * 2); g.fill();
+      // Reflet secondaire
+      g.beginPath(); g.arc(cx + 16, cy + 16, 5, 0, Math.PI * 2); g.fill();
+    }
+
+    // Chevron sombre au centre sous les yeux
+    g.strokeStyle = '#1d2b1c';
+    g.lineWidth = 14;
     g.lineCap = 'round';
+    g.lineJoin = 'round';
     g.beginPath();
-    g.moveTo(96, 176);
-    g.lineTo(128, 152);
-    g.lineTo(160, 176);
+    g.moveTo(212, 336);
+    g.lineTo(256, 294);
+    g.lineTo(300, 336);
     g.stroke();
   }, 1, 1, true);
 }
@@ -176,7 +233,7 @@ box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true, false);
 box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true, false);
 for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true, false);
 
-// Miroir standard sans surcharge onBeforeRender (reflet rétabli)
+// Miroir standard (reflet conservé tel quel)
 box(0.05, 1.48, 1.68, dark, -1.185, 1.25, -0.55, 0.02, scene, false, false);
 const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
   clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0xc8d4cc
@@ -202,7 +259,7 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('REFLET OK', 18, 86);
+  sg.fillText('AVATAR REF OK', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
@@ -220,43 +277,51 @@ const barrelBox = new THREE.Box3().setFromObject(barrel);
 touchBoxes.push(barrelBox);
 obstacleBoxes.push(barrelBox);
 
-scene.add(new THREE.HemisphereLight(0x55677a, 0x151008, 0.9));
-const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
+scene.add(new THREE.HemisphereLight(0x6c8294, 0x1a140b, 1.0));
+const lamp = new THREE.PointLight(0xffdfa8, 5.5, 8.5);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// --- PERSONNAGE (laissé tel quel, visible dans le miroir sur le layer 0) ---
-const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
-const bellyMat = mat(0xd8ddd8, 0.88, 0.0);
-const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), roughness: 0.8, metalness: 0.0 });
+// --- PERSONNAGE (basé sur l'image de référence) ---
+const furTex = makeFurNoiseTexture('#4a9140', '#2b5925', 3, 3, 256);
+const furMat = new THREE.MeshStandardMaterial({ map: furTex, roughness: 0.92, metalness: 0.0 });
+const bellyTex = makeFurNoiseTexture('#ebe3cb', '#cfc3a5', 2, 2, 256);
+const bellyMat = new THREE.MeshStandardMaterial({ map: bellyTex, roughness: 0.9, metalness: 0.0 });
+const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), roughness: 0.86, metalness: 0.0 });
 
 const bodyGroup = new THREE.Group();
 bodyGroup.position.set(0, -0.46, 0.06);
 bodyRoot.add(bodyGroup);
 
-const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.14, 12), furMat);
-neckMesh.position.set(0, 0.36, 0);
+// Cou étroit en sablier qui sépare nettement la tête du torse
+const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.135, 0.16, 16), furMat);
+neckMesh.position.set(0, 0.34, 0);
 neckMesh.castShadow = true;
 bodyGroup.add(neckMesh);
 
-const headMesh = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.26, 0.28, 3, 0.10), faceMat);
-headMesh.position.set(0, 0.56, 0);
+// Tête ronde et légèrement aplatie façon référence
+const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.21, 24, 20), faceMat);
+headMesh.scale.set(1.06, 0.94, 0.96);
+headMesh.position.set(0, 0.54, 0);
 headMesh.castShadow = true;
 bodyGroup.add(headMesh);
 
-const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.28, 8, 14), furMat);
-torsoMesh.scale.set(1.18, 1.05, 0.78);
+// Torse rond et poilu
+const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.215, 0.24, 10, 18), furMat);
+torsoMesh.scale.set(1.16, 1.0, 0.92);
 torsoMesh.castShadow = true;
 bodyGroup.add(torsoMesh);
 
-const bellyOval = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 12), bellyMat);
-bellyOval.scale.set(0.88, 1.35, 0.26);
-bellyOval.position.set(0, -0.02, -0.145);
+// Ovale crème sur le ventre
+const bellyOval = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), bellyMat);
+bellyOval.scale.set(0.86, 1.38, 0.25);
+bellyOval.position.set(0, -0.03, -0.175);
 bodyGroup.add(bellyOval);
 
+// Ancrages de bras hauts (départ près du cou/haut du torse comme sur l'image)
 const armAnchors = { left: new THREE.Object3D(), right: new THREE.Object3D() };
-armAnchors.left.position.set(-0.18, 0.42, 0);
-armAnchors.right.position.set( 0.18, 0.42, 0);
+armAnchors.left.position.set(-0.18, 0.27, -0.02);
+armAnchors.right.position.set( 0.18, 0.27, -0.02);
 bodyGroup.add(armAnchors.left, armAnchors.right);
 
 const armCurvePts = {
@@ -275,10 +340,10 @@ function updateCurvedArm(side) {
   armAnchors[side].getWorldPosition(tmpStartWorld);
   handAnchors[side].getWorldPosition(tmpHandWorld);
 
-  tmpMidWorld.lerpVectors(tmpStartWorld, tmpHandWorld, 0.4);
-  tmpMidWorld.x += sign * 0.20;
-  tmpMidWorld.y = Math.max(tmpStartWorld.y + 0.04, tmpMidWorld.y + 0.16);
-  tmpMidWorld.z -= 0.03;
+  tmpMidWorld.lerpVectors(tmpStartWorld, tmpHandWorld, 0.42);
+  tmpMidWorld.x += sign * 0.19;
+  tmpMidWorld.y = Math.max(tmpStartWorld.y + 0.03, tmpMidWorld.y + 0.12);
+  tmpMidWorld.z -= 0.04;
 
   const pts = armCurvePts[side];
   pts[0].copy(tmpStartWorld);
@@ -286,7 +351,7 @@ function updateCurvedArm(side) {
   pts[2].copy(tmpHandWorld);
 
   const curve = new THREE.CatmullRomCurve3(pts);
-  const geo = new THREE.TubeGeometry(curve, 12, 0.066, 8, false);
+  const geo = new THREE.TubeGeometry(curve, 14, 0.062, 10, false);
   if (!armLimbs[side]) {
     armLimbs[side] = new THREE.Mesh(geo, furMat);
     armLimbs[side].castShadow = true;
