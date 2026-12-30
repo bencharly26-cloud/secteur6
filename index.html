@@ -68,7 +68,6 @@ document.body.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 50);
-camera.layers.enable(0); // Vue subjective : n'affiche pas le layer 1 (corps/tête)
 
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
@@ -126,7 +125,6 @@ function makeFaceTexture() {
   return canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = '#2f7d24';
     g.fillRect(0, 0, w, h);
-    // Deux grands yeux ronds façon croquis
     for (const cx of [84, 172]) {
       g.fillStyle = '#f4f6f2';
       g.beginPath(); g.arc(cx, 108, 30, 0, Math.PI * 2); g.fill();
@@ -134,7 +132,6 @@ function makeFaceTexture() {
       g.fillStyle = '#182218';
       g.beginPath(); g.arc(cx, 108, 12, 0, Math.PI * 2); g.fill();
     }
-    // Petit chevron / museau
     g.strokeStyle = '#182218';
     g.lineWidth = 8;
     g.lineCap = 'round';
@@ -185,14 +182,6 @@ const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
 });
 mirror.rotation.y = Math.PI * 0.5;
 mirror.position.set(-1.155, 1.25, -0.55);
-// Le miroir voit le layer 1 (avatar complet) même si la caméra subjective est sur le layer 0
-mirror.getRenderTarget();
-const origMirrorOnBeforeRender = mirror.onBeforeRender;
-mirror.onBeforeRender = function(renderer, scene, camera) {
-  camera.layers.enable(1);
-  origMirrorOnBeforeRender.call(this, renderer, scene, camera);
-  camera.layers.disable(1);
-};
 scene.add(mirror);
 
 box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true, true);
@@ -212,7 +201,7 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('AVATAR SKETCH OK', 18, 86);
+  sg.fillText('AVATAR VISIBLE', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
@@ -235,43 +224,39 @@ const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// --- AVATAR inspiré du croquis (visible dans le miroir, masqué en vue subjective) ---
+// --- AVATAR (toujours visible sur layer 0, positionné sous/derrière le regard pour ne pas gêner) ---
 const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
 const bellyMat = mat(0xd8ddd8, 0.88, 0.0);
 const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), roughness: 0.8, metalness: 0.0 });
 
 const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.44, 0.08);
+bodyGroup.position.set(0, -0.58, 0.28);
 bodyRoot.add(bodyGroup);
 
-// Tête large et arrondie (layer 1 pour le miroir)
-const headMesh = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.28, 0.30, 3, 0.11), faceMat);
-headMesh.position.set(0, 0.34, -0.02);
+// Tête large et arrondie (légèrement en retrait pour garder la vue libre)
+const headMesh = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.26, 0.28, 3, 0.10), faceMat);
+headMesh.position.set(0, 0.34, 0.14);
 headMesh.castShadow = true;
-headMesh.layers.set(1);
 bodyGroup.add(headMesh);
 
-// Torse ovale (layer 1)
-const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.28, 8, 14), furMat);
-torsoMesh.scale.set(1.18, 1.05, 0.82);
+// Torse ovale
+const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.26, 8, 14), furMat);
+torsoMesh.scale.set(1.16, 1.02, 0.78);
 torsoMesh.castShadow = true;
-torsoMesh.layers.set(1);
 bodyGroup.add(torsoMesh);
 
-// Grand ovale clair sur le ventre (layer 1)
-const bellyOval = new THREE.Mesh(new THREE.SphereGeometry(0.165, 16, 12), bellyMat);
-bellyOval.scale.set(0.88, 1.38, 0.26);
-bellyOval.position.set(0, -0.02, -0.155);
-bellyOval.layers.set(1);
+// Ovale clair sur le ventre
+const bellyOval = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 12), bellyMat);
+bellyOval.scale.set(0.88, 1.35, 0.26);
+bellyOval.position.set(0, -0.02, -0.145);
 bodyGroup.add(bellyOval);
 
-// Ancrages de bras sans épaule ni coude visibles
+// Ancrages de bras (sans épaule ni coude visibles)
 const armAnchors = { left: new THREE.Object3D(), right: new THREE.Object3D() };
-armAnchors.left.position.set(-0.24, 0.12, 0.0);
-armAnchors.right.position.set( 0.24, 0.12, 0.0);
+armAnchors.left.position.set(-0.23, 0.10, 0.0);
+armAnchors.right.position.set( 0.23, 0.10, 0.0);
 bodyGroup.add(armAnchors.left, armAnchors.right);
 
-// Bras longs et courbés (TubeGeometry mis à jour à chaque frame)
 const armCurvePts = {
   left: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()],
   right: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
