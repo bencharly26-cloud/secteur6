@@ -30,7 +30,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser sol/objets · Joystick D = Tourner</div>
+<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser · Joystick D = Tourner</div>
 <div id="pc-block">
   <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
   <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
@@ -69,7 +69,6 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 50);
 
-// --- RIG XR PROPRE ---
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
 scene.add(rig);
@@ -148,15 +147,13 @@ function box(w, h, d, m, x, y, z, r = 0, parent = scene, isTouch = false, isObst
   return o;
 }
 
-// Camionnette
 box(2.5, 0.1, 5.1, floor, 0, -0.05, -0.5, 0, scene, true, false);
-box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, true, false);
+box(2.5, 0.1, 5.1, wall, 0, 2.35, -0.5, 0, scene, false, false);
 box(0.1, 2.3, 5, wall, -1.25, 1.15, -0.5, 0, scene, true, false);
 box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true, false);
 box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true, false);
 for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true, false);
 
-// Miroir sur le mur gauche
 box(0.05, 1.48, 1.68, dark, -1.185, 1.25, -0.55, 0.02, scene, false, false);
 const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
   clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0xc8d4cc
@@ -165,7 +162,6 @@ mirror.rotation.y = Math.PI * 0.5;
 mirror.position.set(-1.155, 1.25, -0.55);
 scene.add(mirror);
 
-// Bureau & écran
 box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true, true);
 box(0.56, 0.46, 0.14, beige, -0.1, 1.14, -2.55, 0.03, scene, true, false);
 
@@ -183,7 +179,7 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('MAINS = PUSH OK', 18, 86);
+  sg.fillText('PUSH OK', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
@@ -201,13 +197,11 @@ const barrelBox = new THREE.Box3().setFromObject(barrel);
 touchBoxes.push(barrelBox);
 obstacleBoxes.push(barrelBox);
 
-// Lumières
 scene.add(new THREE.HemisphereLight(0x55677a, 0x151008, 0.8));
 const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// Avatar : torse masqué, sans épaule ni coude — un seul membre fusionné par côté
 const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
 const bellyMat = mat(0xb7bcc0, 0.9, 0.0);
 
@@ -238,10 +232,7 @@ function makeMergedArm(radius) {
   scene.add(mesh);
   return mesh;
 }
-const armLimbs = {
-  left: makeMergedArm(0.072),
-  right: makeMergedArm(0.072)
-};
+const armLimbs = { left: makeMergedArm(0.072), right: makeMergedArm(0.072) };
 
 function makeOrganicFinger(length, radius, sideSign) {
   const pivot = new THREE.Group();
@@ -283,10 +274,15 @@ function makeThreeFingerHand(side) {
   middle.pivot.rotation.x = -0.24;
   hand.add(middle.pivot);
 
-  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), new THREE.MeshBasicMaterial({ color: 0x222222 }));
-  indicator.position.set(0, 0.045, 0.01);
+  const ringGeo = new THREE.TorusGeometry(0.095, 0.008, 8, 24);
+  ringGeo.rotateX(Math.PI * 0.5);
+  const contactRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.6 }));
+  hand.add(contactRing);
+
+  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff3b3b }));
+  indicator.position.set(0, 0.055, 0.01);
   hand.add(indicator);
-  return { group: hand, thumb, index, middle, indicator };
+  return { group: hand, thumb, index, middle, indicator, contactRing };
 }
 
 const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHand('right') };
@@ -363,9 +359,7 @@ function syncXRControllers(frame) {
     }
   }
   for (const side of ['left', 'right']) {
-    if (!inputStates[side].connected || !prevConnected[side]) {
-      hasPrevTouch[side] = false;
-    }
+    if (!inputStates[side].connected || !prevConnected[side]) hasPrevTouch[side] = false;
     prevConnected[side] = inputStates[side].connected;
   }
 }
@@ -381,14 +375,14 @@ function animateFingers(side) {
   h.middle.joint.rotation.x = -1.1 * st.squeeze;
 }
 
-const handTouchRadius = 0.22;
-const handTouchFloorY = 0.24;
+const handTouchRadius = 0.24;
+const handTouchFloorY = 0.35;
 const testSphere = new THREE.Sphere();
 const prevTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currTouchWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const hasPrevTouch = { left: false, right: false };
-const totalPush = new THREE.Vector3();
 const sidePush = new THREE.Vector3();
+const totalPush = new THREE.Vector3();
 
 function isTouchingSurface(worldPos) {
   if (worldPos.y <= handTouchFloorY) return true;
@@ -421,29 +415,29 @@ function resolveHorizontalCollisions(pos) {
 
 function updateLocomotion(dt) {
   localCamEuler.setFromQuaternion(camera.quaternion, 'YXZ');
-
   bodyRoot.position.set(camera.position.x, camera.position.y, camera.position.z);
   bodyRoot.rotation.set(0, localCamEuler.y, 0);
 
-  // 1) Push-off uniquement (pas de marche au joystick gauche)
+  rig.updateMatrixWorld(true);
   totalPush.set(0, 0, 0);
-  let activePushHands = 0;
+  let active = 0;
 
   for (const side of ['left', 'right']) {
     if (!inputStates[side].connected) {
       setDefaultHand(side);
-      handNodes[side].indicator.material.color.setHex(0x222222);
+      handNodes[side].indicator.material.color.setHex(0xff3b3b);
+      handNodes[side].contactRing.material.color.setHex(0xff3b3b);
       hasPrevTouch[side] = false;
       continue;
     }
-
-    handAnchors[side].updateMatrixWorld(true);
     handAnchors[side].getWorldPosition(currTouchWorld[side]);
     const touching = isTouchingSurface(currTouchWorld[side]);
-    handNodes[side].indicator.material.color.setHex(touching ? 0x4dff7a : 0x222222);
+    const hex = touching ? 0x4dff7a : 0xff3b3b;
+    handNodes[side].indicator.material.color.setHex(hex);
+    handNodes[side].contactRing.material.color.setHex(hex);
 
     if (touching) {
-      activePushHands++;
+      active++;
       if (hasPrevTouch[side]) {
         sidePush.subVectors(prevTouchWorld[side], currTouchWorld[side]);
         const len = sidePush.length();
@@ -459,12 +453,11 @@ function updateLocomotion(dt) {
     }
   }
 
-  if (activePushHands > 0) {
-    rig.position.x += totalPush.x / activePushHands;
-    rig.position.z += totalPush.z / activePushHands;
+  if (active > 0) {
+    rig.position.x += totalPush.x / active;
+    rig.position.z += totalPush.z / active;
   }
 
-  // 2) Joystick droit : snap turn uniquement
   turnCooldown = Math.max(0, turnCooldown - dt);
   if (turnCooldown === 0 && Math.abs(inputStates.right.turnX) > 0.6) {
     rig.rotation.y -= Math.sign(inputStates.right.turnX) * (Math.PI / 4);
