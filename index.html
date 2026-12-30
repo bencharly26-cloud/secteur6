@@ -30,7 +30,7 @@
 </script>
 </head>
 <body>
-<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser · Joystick D = Tourner · Corps visible dans le miroir</div>
+<div id="info">SECTEUR 6 · VR ONLY<br>Mains = Pousser · Joystick D = Tourner · Reflet actif</div>
 <div id="pc-block">
   <div>SECTEUR 6 — VERSION VR UNIQUEMENT</div>
   <div id="xr-status" style="color:#8a948c;font-size:13px;">Vérification WebXR...</div>
@@ -68,8 +68,6 @@ document.body.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 50);
-camera.layers.enable(0);
-camera.layers.disable(1);
 
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
@@ -178,19 +176,13 @@ box(0.1, 2.3, 5, wall, 1.25, 1.15, -0.5, 0, scene, true, false);
 box(2.4, 2.3, 0.1, wall, 0, 1.15, -3.05, 0, scene, true, false);
 for (const s of [-1, 1]) box(1.18, 2.3, 0.08, wall, s * 0.6, 1.15, 2.05, 0, scene, true, false);
 
+// Miroir standard sans surcharge onBeforeRender (reflet rétabli)
 box(0.05, 1.48, 1.68, dark, -1.185, 1.25, -0.55, 0.02, scene, false, false);
 const mirror = new Reflector(new THREE.PlaneGeometry(1.58, 1.38), {
   clipBias: 0.003, textureWidth: 512, textureHeight: 512, color: 0xc8d4cc
 });
 mirror.rotation.y = Math.PI * 0.5;
 mirror.position.set(-1.155, 1.25, -0.55);
-const origMirrorOnBeforeRender = mirror.onBeforeRender;
-mirror.onBeforeRender = function(renderer, scene, cam) {
-  const prevMask = cam.layers.mask;
-  cam.layers.enable(1);
-  origMirrorOnBeforeRender.call(this, renderer, scene, cam);
-  cam.layers.mask = prevMask;
-};
 scene.add(mirror);
 
 box(1.5, 0.07, 0.7, wood, 0, 0.78, -2.6, 0.01, scene, true, true);
@@ -210,7 +202,7 @@ function drawScreen(cursor) {
   sg.fillStyle = '#4dff7a'; sg.font = 'bold 28px Courier New';
   sg.fillText('SECTEUR 6', 18, 48);
   sg.font = '16px Courier New';
-  sg.fillText('MIROIR ONLY', 18, 86);
+  sg.fillText('REFLET OK', 18, 86);
   sg.fillText('> ' + (cursor ? '_' : ''), 18, 126);
   screenTex.needsUpdate = true;
 }
@@ -233,33 +225,25 @@ const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// --- PERSONNAGE DU CROQUIS (uniquement sur layer 1 -> visible dans le miroir) ---
+// --- PERSONNAGE (laissé tel quel, visible dans le miroir sur le layer 0) ---
 const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
 const bellyMat = mat(0xd8ddd8, 0.88, 0.0);
 const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), roughness: 0.8, metalness: 0.0 });
-
-function setLayerRecursive(obj, layer) {
-  obj.layers.set(layer);
-  obj.traverse(c => c.layers.set(layer));
-}
 
 const bodyGroup = new THREE.Group();
 bodyGroup.position.set(0, -0.46, 0.06);
 bodyRoot.add(bodyGroup);
 
-// Cou étroit pour dégager la tête au-dessus du torse (torse inchangé)
 const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.14, 12), furMat);
 neckMesh.position.set(0, 0.36, 0);
 neckMesh.castShadow = true;
 bodyGroup.add(neckMesh);
 
-// Tête bien dégagée au-dessus du torse
 const headMesh = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.26, 0.28, 3, 0.10), faceMat);
 headMesh.position.set(0, 0.56, 0);
 headMesh.castShadow = true;
 bodyGroup.add(headMesh);
 
-// Torse conservé tel quel
 const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.28, 8, 14), furMat);
 torsoMesh.scale.set(1.18, 1.05, 0.78);
 torsoMesh.castShadow = true;
@@ -270,9 +254,6 @@ bellyOval.scale.set(0.88, 1.35, 0.26);
 bellyOval.position.set(0, -0.02, -0.145);
 bodyGroup.add(bellyOval);
 
-setLayerRecursive(bodyGroup, 1);
-
-// Ancrages de bras remontés au niveau du cou/tête (et non au milieu du torse)
 const armAnchors = { left: new THREE.Object3D(), right: new THREE.Object3D() };
 armAnchors.left.position.set(-0.18, 0.42, 0);
 armAnchors.right.position.set( 0.18, 0.42, 0);
@@ -309,7 +290,6 @@ function updateCurvedArm(side) {
   if (!armLimbs[side]) {
     armLimbs[side] = new THREE.Mesh(geo, furMat);
     armLimbs[side].castShadow = true;
-    armLimbs[side].layers.set(1);
     scene.add(armLimbs[side]);
   } else {
     armLimbs[side].geometry.dispose();
@@ -603,4 +583,4 @@ addEventListener('resize', () => {
 });
 </script>
 </body>
-</html>rse ovale
+</html>
