@@ -69,14 +69,19 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020304);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 50);
 
-// --- UN SEUL BLOC : Rig -> Tête (Caméra) -> Torse -> Épaules ---
+// --- HIÉRARCHIE CORRIGÉE ---
+// Rig (déplacé par les joysticks / mains)
+//  ├── camera (pilotée EXCLUSIVEMENT par WebXR)
+//  ├── bodyRoot (suit la position locale de camera + rotation Y uniquement)
+//  └── handAnchors.left / right (pilotés dans le repère local-floor du rig)
 const rig = new THREE.Group();
 rig.position.set(0, 0, 0.6);
 scene.add(rig);
 
-const headRig = new THREE.Group();
-headRig.add(camera);
-rig.add(headRig);
+rig.add(camera);
+
+const bodyRoot = new THREE.Group();
+rig.add(bodyRoot);
 
 let currentSession = null;
 const hasPrevHand = { left: false, right: false };
@@ -210,33 +215,33 @@ const lamp = new THREE.PointLight(0xffd9a0, 5, 8);
 lamp.position.set(0, 2.1, 0);
 scene.add(lamp);
 
-// Avatar attaché directement à la tête (un seul bloc)
+// Avatar attaché à bodyRoot (frère de camera dans rig)
 const furMat = mat(0x2f7d24, 0.9, 0.0, makeGrimeMaps('#ffffff', 0, 2, 2, 128));
 const bellyMat = mat(0xb7bcc0, 0.9, 0.0);
 
 const bodyGroup = new THREE.Group();
-bodyGroup.position.set(0, -0.34, 0.06);
-bodyGroup.rotation.x = 0.12;
-headRig.add(bodyGroup);
+bodyGroup.position.set(0, -0.38, 0.05);
+bodyGroup.rotation.x = 0.08;
+bodyRoot.add(bodyGroup);
 
-const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.22, 8, 14), furMat);
-torsoMesh.scale.set(1.15, 1.0, 0.85);
+const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.22, 8, 14), furMat);
+torsoMesh.scale.set(1.12, 1.0, 0.80);
 torsoMesh.castShadow = torsoMesh.receiveShadow = true;
 bodyGroup.add(torsoMesh);
 
-const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), bellyMat);
-chestPatch.scale.set(0.92, 1.1, 0.3);
-chestPatch.position.set(0, -0.02, -0.15);
+const chestPatch = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), bellyMat);
+chestPatch.scale.set(0.92, 1.1, 0.28);
+chestPatch.position.set(0, -0.02, -0.14);
 bodyGroup.add(chestPatch);
 
 const shoulderPivots = { left: new THREE.Group(), right: new THREE.Group() };
-shoulderPivots.left.position.set(-0.29, -0.24, 0.06);
-shoulderPivots.right.position.set( 0.29, -0.24, 0.06);
+shoulderPivots.left.position.set(-0.27, -0.26, 0.04);
+shoulderPivots.right.position.set( 0.27, -0.26, 0.04);
 for (const side of ['left', 'right']) {
-  const shMesh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 10), furMat);
+  const shMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), furMat);
   shMesh.castShadow = true;
   shoulderPivots[side].add(shMesh);
-  headRig.add(shoulderPivots[side]);
+  bodyRoot.add(shoulderPivots[side]);
 }
 
 function makeArmSegment(radius) {
@@ -304,7 +309,8 @@ const handNodes = { left: makeThreeFingerHand('left'), right: makeThreeFingerHan
 const handAnchors = { left: new THREE.Group(), right: new THREE.Group() };
 handAnchors.left.add(handNodes.left.group);
 handAnchors.right.add(handNodes.right.group);
-scene.add(handAnchors.left, handAnchors.right);
+// Attachés à rig (repère local-floor) et non à scene !
+rig.add(handAnchors.left, handAnchors.right);
 
 const tmpShoulderWorld = new THREE.Vector3();
 const tmpHandWorld = new THREE.Vector3();
@@ -327,7 +333,7 @@ function updateArmChain(side) {
   handAnchors[side].getWorldPosition(tmpHandWorld);
 
   tmpElbowWorld.lerpVectors(tmpShoulderWorld, tmpHandWorld, 0.5);
-  tmpElbowWorld.x += sign * 0.14; tmpElbowWorld.y += 0.08; tmpElbowWorld.z += 0.12;
+  tmpElbowWorld.x += sign * 0.12; tmpElbowWorld.y += 0.06; tmpElbowWorld.z += 0.08;
   shoulderPivots[side].lookAt(tmpElbowWorld);
   alignWorldCapsule(seg.upper, tmpShoulderWorld, tmpElbowWorld);
   seg.elbow.position.copy(tmpElbowWorld);
@@ -344,7 +350,7 @@ const handRadius = 0.24;
 
 function setHandOnFloor(side) {
   const sign = side === 'left' ? -1 : 1;
-  handAnchors[side].position.set(rig.position.x + sign * 0.36, 0.12, rig.position.z - 0.42);
+  handAnchors[side].position.set(camera.position.x + sign * 0.36, 0.12, camera.position.z - 0.42);
   handAnchors[side].rotation.set(Math.PI * 0.5, 0, 0);
   handNodes[side].indicator.material.color.setHex(0x4dff7a);
 }
@@ -411,8 +417,9 @@ function animateFingers(side) {
 const prevHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const currHandWorld = { left: new THREE.Vector3(), right: new THREE.Vector3() };
 const handDelta = new THREE.Vector3(), testSphere = new THREE.Sphere();
-const xrCamPos = new THREE.Vector3(), xrCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const localCamEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const fwd = new THREE.Vector3(), rightVec = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0, 1, 0);
 let turnCooldown = 0;
 
 function isTouchingSurface(worldPos) {
@@ -440,14 +447,14 @@ function resolveHorizontalCollisions(pos) {
 }
 
 function updateLocomotion(dt) {
-  const xrCam = renderer.xr.getCamera();
-  xrCam.getWorldPosition(xrCamPos);
-  xrCamEuler.setFromQuaternion(xrCam.quaternion, 'YXZ');
+  // Position locale de la caméra (pilotée par WebXR dans le repère du rig)
+  localCamEuler.setFromQuaternion(camera.quaternion, 'YXZ');
 
-  // Caler headRig (et donc le torse + épaules) sur la tête réelle sans décalage
-  headRig.position.set(xrCamPos.x - rig.position.x, Math.max(0.95, xrCamPos.y), xrCamPos.z - rig.position.z);
-  headRig.rotation.y = xrCamEuler.y;
+  // bodyRoot suit la tête localement, sans AUCUNE boucle infinie
+  bodyRoot.position.copy(camera.position);
+  bodyRoot.rotation.set(0, localCamEuler.y, 0);
 
+  // Déplacement avec les mains (push-off)
   for (const side of ['left', 'right']) {
     if (!inputStates[side].connected) { setHandOnFloor(side); continue; }
     handAnchors[side].getWorldPosition(currHandWorld[side]);
@@ -463,10 +470,11 @@ function updateLocomotion(dt) {
     hasPrevHand[side] = true;
   }
 
-  // Joystick gauche : déplacement direct
+  // Joystick gauche : déplacement dans la direction réelle du regard (rig.rotation.y + camera yaw)
   if (inputStates.left.moveX !== 0 || inputStates.left.moveY !== 0) {
-    fwd.set(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), xrCamEuler.y);
-    rightVec.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), xrCamEuler.y);
+    const worldYaw = rig.rotation.y + localCamEuler.y;
+    fwd.set(0, 0, -1).applyAxisAngle(upAxis, worldYaw);
+    rightVec.set(1, 0, 0).applyAxisAngle(upAxis, worldYaw);
     const spd = 1.8 * dt;
     rig.position.addScaledVector(fwd, -inputStates.left.moveY * spd);
     rig.position.addScaledVector(rightVec, inputStates.left.moveX * spd);
@@ -491,8 +499,6 @@ function xrFrame(time, frame) {
   const t = clock.elapsedTime;
 
   syncXRControllers(frame);
-  if (!inputStates.left.connected) setHandOnFloor('left');
-  if (!inputStates.right.connected) setHandOnFloor('right');
   updateLocomotion(dt);
 
   animateFingers('left'); animateFingers('right');
@@ -530,7 +536,7 @@ xrBtn.addEventListener('click', async () => {
     document.body.classList.add('xr-active');
     xrBtn.textContent = '[ QUITTER VR ]';
     rig.position.set(0, 0, 0.6); rig.rotation.set(0, 0, 0);
-    headRig.position.set(0, 0, 0); headRig.rotation.set(0, 0, 0);
+    bodyRoot.position.set(0, 0, 0); bodyRoot.rotation.set(0, 0, 0);
     hasPrevHand.left = hasPrevHand.right = false;
 
     renderer.setAnimationLoop(xrFrame);
@@ -554,4 +560,4 @@ addEventListener('resize', () => {
 });
 </script>
 </body>
-</html>
+</html> 
