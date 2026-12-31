@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 12</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 11</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -131,8 +131,8 @@ lamp.position.set(0,2.1,0);
 scene.add(lamp);
 
 // ---------- PERSONNAGE ----------
-const EYE=0.6;
-const ARM=1.05;
+const EYE=0.6;   // hauteur des yeux quand le ventre touche le sol
+const ARM=1.05;  // longueur des bras (plus grand = plus longs)
 const GREEN=new THREE.Color('#4f9058'), CREAM=new THREE.Color('#e6dcc0');
 const hairs=tex(256,g=>{
   g.fillStyle='#fff'; g.fillRect(0,0,256,256);
@@ -146,6 +146,7 @@ function part(geo,m,parent,x=0,y=0,z=0){
 const ball=r=>new THREE.SphereGeometry(r,24,18);
 
 const body=new THREE.Group(); bodyRoot.add(body);
+// une seule forme lisse : ventre rond, cou fin, tête ronde
 const outline=new THREE.SplineCurve([[0,-0.6],[0.07,-0.59],[0.11,-0.555],[0.125,-0.49],[0.13,-0.42],[0.15,-0.34],[0.182,-0.27],[0.188,-0.22],[0.152,-0.17],[0.128,-0.145],[0.14,-0.12],[0.165,-0.07],[0.155,0],[0.12,0.075],[0.07,0.13],[0,0.15]].map(p=>new THREE.Vector2(...p)));
 const shape=new THREE.LatheGeometry(outline.getPoints(160),96);
 const pos=shape.attributes.position, colors=[];
@@ -162,7 +163,7 @@ for(let i=0;i<pos.count;i++){
 shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 part(shape,new THREE.MeshStandardMaterial({vertexColors:true,map:hairs,roughness:0.95}),body);
 
-// visage (visible seulement dans le miroir)
+// visage (visible seulement dans le miroir pour ne pas gêner la vue)
 const face=new THREE.Group(); body.add(face);
 const shiny=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
 const skin=mat(hairs,0.9,0,0x86b878);
@@ -180,56 +181,19 @@ face.visible=false;
 const reflect=mirror.onBeforeRender;
 mirror.onBeforeRender=function(...a){face.visible=true; reflect.apply(this,a); face.visible=false;};
 
-// ---------- MAINS ORGANIQUES ET DOIGTS ARTICULÉS ----------
-// Les doigts se chevauchent légèrement avec la paume : cela masque les jonctions.
+// mains rondes à trois doigts + bras
 const hands={};
-function makeFinger(parent,x,y,z,length,radius,spread=0){
-  const root=new THREE.Group();
-  root.position.set(x,y,z);
-  root.rotation.y=spread;
-  parent.add(root);
-
-  const first=part(new THREE.CapsuleGeometry(radius,length,10,16),furMat,root,0,0,-length*0.34);
-  first.rotation.x=0;
-
-  const joint=new THREE.Group();
-  joint.position.set(0,0,-length*0.66);
-  root.add(joint);
-  part(ball(radius*1.02),furMat,joint);
-  part(new THREE.CapsuleGeometry(radius*0.88,length*0.62,10,16),furMat,joint,0,0,-length*0.31);
-
-  return {root,joint};
-}
 for(const [name,sign] of [['left',-1],['right',1]]){
-  const anchor=new THREE.Group();
-  rig.add(anchor);
-
-  // Paume large et arrondie, avec une base douce sous les doigts
-  const palm=part(ball(0.079),furMat,anchor,0,0,0);
-  palm.scale.set(1.12,0.82,1.2);
-  const heel=part(ball(0.061),furMat,anchor,0,-0.008,-0.035);
-  heel.scale.set(1.0,0.78,1.05);
-
-  const digits={
-    pinky:makeFinger(anchor,-0.052,0.006,-0.055,0.085,0.017,-0.16),
-    ring:makeFinger(anchor,-0.027,0.008,-0.061,0.103,0.018,-0.07),
-    middle:makeFinger(anchor,0.002,0.008,-0.063,0.112,0.018,0.015),
-    index:makeFinger(anchor,0.032,0.006,-0.058,0.101,0.018,0.10),
-    thumb:makeFinger(anchor,sign*0.062,-0.025,-0.005,0.079,0.021,sign*0.95)
-  };
-
-  const shoulder=new THREE.Object3D();
-  shoulder.position.set(sign*0.155,-0.24,0);
-  body.add(shoulder);
-  const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat);
-  arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
-
-  hands[name]={
-    sign,anchor,shoulder,arm,digits,
-    targets:{index:0,middle:0,thumb:0},
-    connected:false,had:false,touching:false,
-    now:new THREE.Vector3(),prev:new THREE.Vector3()
-  };
+  const anchor=new THREE.Group(); rig.add(anchor);
+  part(ball(0.06),furMat,anchor).scale.set(1.1,0.75,1.05);
+  for(const i of [-1.5,-0.5,0.5,1.5]){
+    const f=part(new THREE.CapsuleGeometry(0.018,0.04,6,10),furMat,anchor,i*0.033,-0.012,-0.072);
+    f.rotation.x=Math.PI/2-0.25;
+  }
+  part(new THREE.CapsuleGeometry(0.02,0.03,6,10),furMat,anchor,-sign*0.072,-0.015,-0.02).rotation.set(Math.PI/2,0,sign*0.8);
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.155,-0.24,0); body.add(shoulder);
+  const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
+  hands[name]={sign,anchor,shoulder,arm,connected:false,had:false,touching:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
 }
 function drawArm(h){
   const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
@@ -242,7 +206,7 @@ function drawArm(h){
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
 let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0;
-const JUMP=1.5;
+const JUMP=1.5; // force du saut (plus grand = plus haut)
 function readControllers(frame){
   const ref=renderer.xr.getReferenceSpace(), viewer=frame.getViewerPose(ref);
   if(!viewer) return false;
@@ -258,15 +222,6 @@ function readControllers(frame){
     h.anchor.position.copy(pose.transform.position).sub(head).multiplyScalar(ARM).add(head);
     h.anchor.quaternion.copy(pose.transform.orientation);
     h.connected=true;
-
-    // Mapping Quest Touch : gâchette = index, grip latéral = majeur,
-    // boutons X/Y à gauche et A/B à droite = pouce.
-    const buttons=src.gamepad?.buttons??[];
-    const pressed=i=>buttons[i]?.value??0;
-    h.targets.index=pressed(0);
-    h.targets.middle=pressed(1);
-    h.targets.thumb=Math.max(pressed(3),pressed(4));
-
     if(src.handedness==='right') turnX=src.gamepad?.axes[2]??0;
   }
   return true;
@@ -290,7 +245,9 @@ function move(dt){
     if(grip) holding=true;
     if(h.touching && h.had){
       delta.subVectors(h.prev,h.now);
+      // tape rapide vers le bas = saut
       if(!grip && delta.y/dt>1.0){ hit=Math.max(hit,delta.y/dt); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
+      // relever la main du sol ne tire plus vers le bas
       if(!grip && delta.y<0) delta.y=0;
       push.add(delta.clampLength(0,0.1)); count++;
     }
@@ -306,23 +263,6 @@ function move(dt){
     if(push.y>0.002 && velY<0) velY=0;
     velY-=9.81*dt;
     rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
-  }
-
-  // Animation souple des articulations des doigts
-  for(const h of Object.values(hands)){
-    const d=h.digits, t=h.targets;
-    const smooth=Math.min(1,dt*15);
-    const bend=(finger,amount)=>{
-      const a=amount*1.35;
-      finger.root.rotation.x=THREE.MathUtils.lerp(finger.root.rotation.x,a,smooth);
-      finger.joint.rotation.x=THREE.MathUtils.lerp(finger.joint.rotation.x,amount*1.15,smooth);
-    };
-    bend(d.index,t.index);
-    bend(d.middle,t.middle);
-    bend(d.thumb,t.thumb);
-    // Les deux autres doigts restent naturellement légèrement courbés.
-    bend(d.ring,0.08);
-    bend(d.pinky,0.12);
   }
 
   // rotation par crans autour de la tête
@@ -346,12 +286,14 @@ function move(dt){
     if(feet>b.max.y-0.12){ if(d<0.1) ground=Math.max(ground,b.max.y); }
     else if(d>0 && d<0.18){ rig.position.x+=dx/d*(0.18-d); rig.position.z+=dz/d*(0.18-d); }
   }
+  // le ventre ne passe jamais sous le sol
   lastGround=ground;
   if(feet<=ground){rig.position.y=ground+EYE-head.y; if(velY<=0){velX=velY=velZ=0;}}
   if(rig.position.y>2.15-head.y){rig.position.y=2.15-head.y; velY=Math.min(velY,0);}
 
   rig.updateMatrixWorld(true);
   for(const h of Object.values(hands)) if(h.connected){h.anchor.getWorldPosition(h.prev); h.had=true;}
+  // les mains se posent sur le sol sans soulever le corps
   for(const h of Object.values(hands)){
     const y=h.anchor.getWorldPosition(h.now).y;
     if(y<0.04) h.anchor.position.y+=0.04-y;
