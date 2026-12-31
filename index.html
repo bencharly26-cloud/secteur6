@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 14</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 15</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -45,7 +45,6 @@ function initAudio(){
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC) return;
   audioCtx=new AC();
-  // Léger bourdonnement de néon en fond
   const hum=audioCtx.createOscillator(), humGain=audioCtx.createGain(), humFilter=audioCtx.createBiquadFilter();
   hum.type='sawtooth'; hum.frequency.value=50;
   humFilter.type='lowpass'; humFilter.frequency.value=120;
@@ -100,21 +99,22 @@ const floor=mat(tex(256,g=>{
 },4,5),0.65,0.55);
 const dark=mat(null,0.48,0.75,0x202326);
 const steel=mat(null,0.38,0.85,0x3a4044);
+const metalBrace=mat(grime('#2b3033',8,1,1),0.42,0.88,0x495257);
 const wood=mat(grime('#6a4a2e',0),0.82,0);
-const woodTrim=mat(grime('#4d341f',0),0.88,0);
 const beige=mat(grime('#cfc3a0',3),0.55,0.05);
 const cableMat=mat(null,0.7,0.1,0x141516);
 const yellowMat=mat(grime('#b08a12',6),0.48,0.45);
 
 // ---------- DÉCOR (LOBBY AGRANDI : 4.5m x 6.5m x 3.2m) ----------
 const ROOM_W=4.5, ROOM_H=3.2, Z_BACK=-3.25, Z_FRONT=3.25;
-const touchBoxes=[], obstacles=[];
+const touchBoxes=[], colliders=[]; // colliders = {type:'box'|'cyl', minX, maxX, minZ, maxZ, maxY, x, z, r}
 function solid(o,touch,block){
   o.castShadow=o.receiveShadow=true;
   scene.add(o);
+  o.updateMatrixWorld(true);
   const b=new THREE.Box3().setFromObject(o);
   if(touch) touchBoxes.push(b);
-  if(block) obstacles.push(b);
+  if(block) colliders.push({type:'box',minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z,maxY:b.max.y});
   return o;
 }
 function box(w,h,d,m,x,y,z,touch=true,block=false){
@@ -136,14 +136,13 @@ box(0.12,ROOM_H,6.6,wall,ROOM_W/2,ROOM_H/2,0);
 box(ROOM_W,ROOM_H,0.12,wall,0,ROOM_H/2,Z_BACK);
 box(ROOM_W,ROOM_H,0.12,wall,0,ROOM_H/2,Z_FRONT);
 
-// Poutres métalliques structurelles (relief des murs et plafond)
+// Poutres métalliques structurelles
 for(const z of [-3.18,-1.0,1.0,3.18]){
   for(const s of [-1,1]){
     box(0.18,ROOM_H,0.18,dark,s*(ROOM_W/2-0.08),ROOM_H/2,z,true,false);
   }
   box(ROOM_W,0.18,0.18,dark,0,ROOM_H-0.09,z,false,false);
 }
-// Plinthes métalliques en bas des murs
 box(0.06,0.14,6.4,dark,-ROOM_W/2+0.08,0.07,0,false);
 box(0.06,0.14,6.4,dark,ROOM_W/2-0.08,0.07,0,false);
 
@@ -160,57 +159,66 @@ const signTex=tex(256,g=>{
 const doorSign=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.38),new THREE.MeshBasicMaterial({map:signTex}));
 doorSign.rotation.y=Math.PI; doorSign.position.set(0,2.72,Z_FRONT-0.08); scene.add(doorSign);
 
-// Tuyau industriel le long du mur gauche en haut
+// Tuyau industriel
 const pipe=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.055,6.4,12),steel);
 pipe.rotation.x=Math.PI/2; pipe.position.set(-ROOM_W/2+0.14,2.85,0); scene.add(pipe);
 
-// Miroir totalement dégagé sur le mur gauche
+// Miroir totalement dégagé
 box(0.05,2.25,1.8,dark,-ROOM_W/2+0.09,1.125,-0.55,false);
 const mirror=new Reflector(new THREE.PlaneGeometry(1.68,2.14),{textureWidth:512,textureHeight:512,color:0xc8d4cc});
 mirror.rotation.y=Math.PI/2;
 mirror.position.set(-ROOM_W/2+0.125,1.125,-0.55);
 scene.add(mirror);
 
-// Bureau bas et PC rétro (centré contre le mur du fond)
+// Bureau bas et PC rétro
 const DESK_Z=-2.78;
 box(1.6,0.07,0.75,wood,0,0.42,DESK_Z,false,true);
 for(const x of [-0.72,0.72]) for(const z of [DESK_Z-0.31,DESK_Z+0.31]) box(0.07,0.39,0.07,dark,x,0.195,z,false);
-// Écran avec cadre noir
 box(0.58,0.48,0.14,beige,-0.1,0.8,DESK_Z-0.02,false);
 box(0.46,0.38,0.3,beige,-0.1,0.8,DESK_Z-0.23,false);
-box(0.5,0.385,0.02,dark,-0.1,0.815,DESK_Z+0.048,false); // cadre noir
+box(0.5,0.385,0.02,dark,-0.1,0.815,DESK_Z+0.048,false);
 box(0.22,0.1,0.2,beige,-0.1,0.5,DESK_Z-0.08,false);
-box(0.22,0.48,0.46,beige,0.48,0.695,DESK_Z-0.12,false); // tour PC
+box(0.22,0.48,0.46,beige,0.48,0.695,DESK_Z-0.12,false);
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.345),new THREE.MeshBasicMaterial({toneMapped:false}));
 screen.position.set(-0.1,0.815,DESK_Z+0.062);
 scene.add(screen);
-// Châssis noir sous le clavier
 box(0.92,0.018,0.26,dark,-0.02,0.456,DESK_Z+0.18,false);
-// Câbles du PC
 cable([[-0.1,0.75,DESK_Z-0.38],[-0.1,0.4,DESK_Z-0.42],[-0.1,0.03,DESK_Z-0.45]],0.012);
 cable([[0.48,0.62,DESK_Z-0.35],[0.48,0.25,DESK_Z-0.42],[0.35,0.03,DESK_Z-0.45]],0.014);
 cable([[-0.02,0.456,DESK_Z+0.05],[-0.02,0.456,DESK_Z-0.05],[0.4,0.47,DESK_Z-0.15]],0.008);
 
-// Caisses avec renforts (regroupées à droite pour créer un parcours de grimpette)
+// Caisses avec renforts en métal + collision exacte
 function crate(s,x,y,z){
   const g=new THREE.Group(); g.position.set(x,y,z);
   const base=new THREE.Mesh(new RoundedBoxGeometry(s,s,s,2,0.01),wood);
   base.castShadow=base.receiveShadow=true; g.add(base);
-  const t=0.045, o=s/2-t/2+0.005;
+  const t=0.045, o=s/2-t/2+0.006;
+  // Montants verticaux en métal
   for(const sx of [-1,1]) for(const sz of [-1,1]){
-    const post=new THREE.Mesh(new THREE.BoxGeometry(t,s+0.01,t),woodTrim);
-    post.position.set(sx*o,0,sz*o); g.add(post);
+    const post=new THREE.Mesh(new THREE.BoxGeometry(t,s+0.014,t),metalBrace);
+    post.castShadow=true; post.position.set(sx*o,0,sz*o); g.add(post);
+  }
+  // Ceintures métalliques horizontales haut/bas
+  for(const sy of [-1,1]){
+    const bandX=new THREE.Mesh(new THREE.BoxGeometry(s+0.014,t*0.8,t*0.8),metalBrace);
+    bandX.position.set(0,sy*o,o); g.add(bandX);
+    const bandX2=bandX.clone(); bandX2.position.set(0,sy*o,-o); g.add(bandX2);
+    const bandZ=new THREE.Mesh(new THREE.BoxGeometry(t*0.8,t*0.8,s+0.014),metalBrace);
+    bandZ.position.set(o,sy*o,0); g.add(bandZ);
+    const bandZ2=bandZ.clone(); bandZ2.position.set(-o,sy*o,0); g.add(bandZ2);
   }
   scene.add(g);
+  g.updateMatrixWorld(true);
   const b=new THREE.Box3().setFromObject(base);
-  touchBoxes.push(b); obstacles.push(b);
+  touchBoxes.push(b);
+  colliders.push({type:'box',minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z,maxY:b.max.y});
 }
 crate(0.65,1.55,0.325,-1.2);
 crate(0.55,1.65,0.275,-0.5);
-crate(0.5,1.58,0.89,-1.18);
+crate(0.5,1.58,0.90,-1.18);
 crate(0.6,1.6,0.3,1.5);
 
-// Tonneau détaillé (cerclages métalliques + bouchon)
+// Tonneau détaillé + collision cylindrique exacte
 const barrelGroup=new THREE.Group(); barrelGroup.position.set(1.5,0.4,-2.1);
 const barrelBody=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,20),yellowMat);
 barrelBody.castShadow=barrelBody.receiveShadow=true; barrelGroup.add(barrelBody);
@@ -221,13 +229,14 @@ for(const ry of [-0.28,0,0.28]){
 const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.04,10),dark);
 cap.position.set(0.11,0.41,0.05); barrelGroup.add(cap);
 scene.add(barrelGroup);
+barrelGroup.updateMatrixWorld(true);
 const bb=new THREE.Box3().setFromObject(barrelBody);
-touchBoxes.push(bb); obstacles.push(bb);
+touchBoxes.push(bb);
+colliders.push({type:'cyl',x:1.5,z:-2.1,r:0.25,maxY:bb.max.y});
 
 // ---------- ÉCLAIRAGE & LAMPE PHYSIQUE ----------
 scene.add(new THREE.HemisphereLight(0x526570,0x14100a,0.38));
 
-// Suspension et néon industriel au plafond
 box(1.1,0.08,0.24,dark,0,ROOM_H-0.06,0,false);
 const neonTube=new THREE.Mesh(new THREE.BoxGeometry(0.96,0.045,0.12),new THREE.MeshBasicMaterial({color:0xfff1cc}));
 neonTube.position.set(0,ROOM_H-0.11,0); scene.add(neonTube);
@@ -236,7 +245,6 @@ lamp.position.set(0,ROOM_H-0.25,0);
 lamp.castShadow=true;
 scene.add(lamp);
 
-// Lueur verte émise par l'écran du PC
 const pcLight=new THREE.PointLight(0x4dff7a,1.8,3.2,2);
 pcLight.position.set(-0.1,0.82,DESK_Z+0.32);
 scene.add(pcLight);
@@ -272,7 +280,6 @@ for(let i=0;i<pos.count;i++){
 shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 part(shape,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.65}),body);
 
-// visage (visible seulement dans le miroir)
 const face=new THREE.Group(); body.add(face);
 const shiny=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
 const skin=mat(hairs,0.9,0,0x86b878);
@@ -465,17 +472,52 @@ function move(dt){
     rig.rotation.y+=a; turnWait=0.3;
   }
 
+  // Bornes de la pièce
   rig.updateMatrixWorld(true);
   const p=headWorld().clone();
-  const x=THREE.MathUtils.clamp(p.x,-1.95,1.95), z=THREE.MathUtils.clamp(p.z,-2.95,2.95);
+  let x=THREE.MathUtils.clamp(p.x,-1.95,1.95), z=THREE.MathUtils.clamp(p.z,-2.95,2.95);
   rig.position.x+=x-p.x; rig.position.z+=z-p.z;
+
+  // Collisions solides (caisses + tonneau + bureau)
   const feet=rig.position.y+head.y-EYE;
+  const R=0.18;
   let ground=0;
-  for(const b of obstacles){
-    const dx=x-THREE.MathUtils.clamp(x,b.min.x,b.max.x), dz=z-THREE.MathUtils.clamp(z,b.min.z,b.max.z), d=Math.hypot(dx,dz);
-    if(feet>b.max.y-0.12){ if(d<0.1) ground=Math.max(ground,b.max.y); }
-    else if(d>0 && d<0.18){ rig.position.x+=dx/d*(0.18-d); rig.position.z+=dz/d*(0.18-d); }
+  for(const c of colliders){
+    if(c.type==='box'){
+      const insideXZ = x>=c.minX-0.05 && x<=c.maxX+0.05 && z>=c.minZ-0.05 && z<=c.maxZ+0.05;
+      if(feet>=c.maxY-0.14 && insideXZ){
+        ground=Math.max(ground,c.maxY);
+      } else if(feet<c.maxY-0.04){
+        const cx=THREE.MathUtils.clamp(x,c.minX,c.maxX);
+        const cz=THREE.MathUtils.clamp(z,c.minZ,c.maxZ);
+        const dx=x-cx, dz=z-cz, d=Math.hypot(dx,dz);
+        if(d<R){
+          if(d>0.0001){
+            rig.position.x+=(dx/d)*(R-d);
+            rig.position.z+=(dz/d)*(R-d);
+          } else {
+            // centre à l'intérieur : pousser vers le bord le plus proche
+            const penX=Math.min(Math.abs(x-c.minX),Math.abs(c.maxX-x));
+            const penZ=Math.min(Math.abs(z-c.minZ),Math.abs(c.maxZ-z));
+            if(penX<penZ) rig.position.x+=(x-c.minX<c.maxX-x?-(penX+R):penX+R);
+            else rig.position.z+=(z-c.minZ<c.maxZ-z?-(penZ+R):penZ+R);
+          }
+          x=rig.position.x+head.x; z=rig.position.z+head.z;
+        }
+      }
+    } else if(c.type==='cyl'){
+      const dx=x-c.x, dz=z-c.z, d=Math.hypot(dx,dz);
+      if(feet>=c.maxY-0.14 && d<=c.r+0.04){
+        ground=Math.max(ground,c.maxY);
+      } else if(feet<c.maxY-0.04 && d<c.r+R){
+        const nx=d>0.0001?dx/d:1, nz=d>0.0001?dz/d:0;
+        rig.position.x+=nx*(c.r+R-d);
+        rig.position.z+=nz*(c.r+R-d);
+        x=rig.position.x+head.x; z=rig.position.z+head.z;
+      }
+    }
   }
+
   lastGround=ground;
   if(feet<=ground){rig.position.y=ground+EYE-head.y; if(velY<=0){velX=velY=velZ=0;}}
   if(rig.position.y>ROOM_H-0.2-head.y){rig.position.y=ROOM_H-0.2-head.y; velY=Math.min(velY,0);}
@@ -511,7 +553,7 @@ function paint(){
 function draw(){
   const text=(t,x,y,size=30,c='#4dff7a')=>{sg.fillStyle=c; sg.font=`bold ${size}px Courier New`; sg.fillText(t,x,y);};
   sg.fillStyle='#021206'; sg.fillRect(0,0,512,384);
-  text('v14',450,372,20);
+  text('v15',450,372,20);
   if(page==='start'){ text('SECTEUR 6',120,140,50); text('APPUIE SUR UNE TOUCHE',60,230,30); }
   else{
     sg.fillStyle='#4dff7a'; sg.fillRect(145,20,3,330);
