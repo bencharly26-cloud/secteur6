@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 10</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 11</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -114,7 +114,7 @@ box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
 const screenTex=tex(256,g=>{
   g.fillStyle='#021206'; g.fillRect(0,0,256,256);
   g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
-  g.font='18px Courier New'; g.fillText('VERSION 10',30,130); g.fillText('> _',30,180);
+  g.font='18px Courier New'; g.fillText('VERSION 11',30,130); g.fillText('> _',30,180);
 });
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
 screen.position.set(-0.1,1.16,-2.466);
@@ -174,11 +174,8 @@ for(const s of [-1,1]){
   part(ball(0.027),shiny(0xf5f4ec),eye).scale.z=0.6;
   part(ball(0.019),shiny(0x6b4320),eye,0,0,-0.012).scale.z=0.4;
   part(ball(0.012),black,eye,0,0,-0.017).scale.z=0.4;
-  const brow=part(new THREE.CapsuleGeometry(0.024,0.075,8,12),furMat,face,s*0.058,0.052,-0.138);
-  brow.rotation.set(0,-s*0.4,Math.PI/2+s*0.2);
   part(ball(0.011),black,face,s*0.022,-0.047,-0.2).scale.set(1.2,0.8,0.5);
   part(new THREE.CapsuleGeometry(0.004,0.03,4,8),black,face,s*0.014,-0.092,-0.199).rotation.z=s*1.15;
-  part(ball(0.038),furMat,face,s*0.165,-0.005,-0.01).scale.z=0.5;
 }
 face.visible=false;
 const reflect=mirror.onBeforeRender;
@@ -208,7 +205,8 @@ function drawArm(h){
 
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
-let turnX=0, turnWait=0, velY=0;
+let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0;
+const JUMP=1.5; // force du saut (plus grand = plus haut)
 function readControllers(frame){
   const ref=renderer.xr.getReferenceSpace(), viewer=frame.getViewerPose(ref);
   if(!viewer) return false;
@@ -235,21 +233,37 @@ const headWorld=()=>rig.localToWorld(w.copy(head));
 function move(dt){
   rig.updateMatrixWorld(true);
   push.set(0,0,0);
-  let count=0, holding=false;
+  let count=0, holding=false, hit=0, hitX=0, hitZ=0;
+  const grounded=rig.position.y+head.y-EYE<=lastGround+0.3;
   for(const h of Object.values(hands)){
     h.touching=false;
     if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=false; continue;}
     h.anchor.getWorldPosition(h.now);
     sphere.set(h.now,0.08);
     const grip=h.now.y>0.12 && touchBoxes.some(b=>b.intersectsSphere(sphere));
-    h.touching=grip || h.now.y<0.06;
+    h.touching=grip || h.now.y<0.1;
     if(grip) holding=true;
-    if(h.touching && h.had){push.add(delta.subVectors(h.prev,h.now).clampLength(0,0.1)); count++;}
-    h.had=h.touching;
+    if(h.touching && h.had){
+      delta.subVectors(h.prev,h.now);
+      // tape rapide vers le bas = saut
+      if(!grip && delta.y/dt>1.0){ hit=Math.max(hit,delta.y/dt); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
+      // relever la main du sol ne tire plus vers le bas
+      if(!grip && delta.y<0) delta.y=0;
+      push.add(delta.clampLength(0,0.1)); count++;
+    }
   }
   if(count) rig.position.addScaledVector(push,1/count);
-  if(holding || push.y>0.002) velY=0; else velY-=9.81*dt;
-  if(!holding) rig.position.y+=velY*dt;
+  if(hit && grounded && velY<=0.1){
+    velY=Math.min(hit*JUMP,4.5);
+    velX=THREE.MathUtils.clamp(hitX*0.8,-3,3);
+    velZ=THREE.MathUtils.clamp(hitZ*0.8,-3,3);
+  }
+  if(holding){ velX=velY=velZ=0; }
+  else{
+    if(push.y>0.002 && velY<0) velY=0;
+    velY-=9.81*dt;
+    rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
+  }
 
   // rotation par crans autour de la tête
   turnWait-=dt;
@@ -273,11 +287,12 @@ function move(dt){
     else if(d>0 && d<0.18){ rig.position.x+=dx/d*(0.18-d); rig.position.z+=dz/d*(0.18-d); }
   }
   // le ventre ne passe jamais sous le sol
-  if(feet<=ground){rig.position.y=ground+EYE-head.y; velY=0;}
-  rig.position.y=Math.min(rig.position.y,2.15-head.y);
+  lastGround=ground;
+  if(feet<=ground){rig.position.y=ground+EYE-head.y; if(velY<=0){velX=velY=velZ=0;}}
+  if(rig.position.y>2.15-head.y){rig.position.y=2.15-head.y; velY=Math.min(velY,0);}
 
   rig.updateMatrixWorld(true);
-  for(const h of Object.values(hands)) if(h.touching) h.anchor.getWorldPosition(h.prev);
+  for(const h of Object.values(hands)) if(h.connected){h.anchor.getWorldPosition(h.prev); h.had=true;}
   // les mains se posent sur le sol sans soulever le corps
   for(const h of Object.values(hands)){
     const y=h.anchor.getWorldPosition(h.now).y;
