@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 16</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 17</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -379,7 +379,7 @@ for(const [name,sign] of [['left',-1],['right',1]]){
   part(model.geo,rubber,anchor).frustumCulled=false;
   const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.125,-0.25,0); body.add(shoulder);
   const arm=new THREE.Mesh(new THREE.BufferGeometry(),rubber); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
-  hands[name]={sign,anchor,model,shoulder,arm,want:[0,0,0],bend:[0,0,0],connected:false,had:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
+  hands[name]={sign,anchor,model,shoulder,arm,want:[0,0,0],bend:[0,0,0],connected:false,had:false,planted:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
 }
 function drawArm(h){
   bendFingers(h);
@@ -397,13 +397,9 @@ function drawArm(h){
 
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
-let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0, thumpWait=0;
-const GRAVITY=6.5;
-const PUSH_FORCE=1.65;   // force des poussées de mains (sol / objets)
-const JUMP_BOOST=1.55;   // impulsion verticale au décollage
-const MAX_SPEED=5.2;     // vitesse max horizontale (m/s)
-const FLOOR_FRICTION=2.2;// glisse au sol (plus petit = plus glissant)
-const AIR_DRAG=0.35;     // conservation de l'élan en l'air
+let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0;
+const GRAVITY=6;
+const JUMP=1.3;
 function readControllers(frame){
   const ref=renderer.xr.getReferenceSpace(), viewer=frame.getViewerPose(ref);
   if(!viewer) return false;
@@ -426,68 +422,45 @@ function readControllers(frame){
   return true;
 }
 
-// ---------- DÉPLACEMENT ET GRAVITÉ (LOCOMOTION FLUIDE) ----------
-const sphere=new THREE.Sphere(), delta=new THREE.Vector3(), impulse=new THREE.Vector3(), w=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
+// ---------- DÉPLACEMENT ET GRAVITÉ (BASE v15 + MAINS ACTIVES EN L'AIR) ----------
+const sphere=new THREE.Sphere(), push=new THREE.Vector3(), delta=new THREE.Vector3(), w=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
 const headWorld=()=>rig.localToWorld(w.copy(head));
 function move(dt){
   rig.updateMatrixWorld(true);
-  thumpWait=Math.max(0,thumpWait-dt);
-  impulse.set(0,0,0);
-  let contacts=0, anyGrip=false, anyFloor=false, maxDown=0;
-
+  push.set(0,0,0);
+  let count=0, holding=false, hit=0, hitX=0, hitZ=0;
   const feetNow=rig.position.y+head.y-EYE;
-  const grounded=feetNow<=lastGround+0.22;
-
+  const grounded=feetNow<=lastGround+0.3, resting=feetNow<=lastGround+0.01;
   for(const h of Object.values(hands)){
-    if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=false; continue;}
+    if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=h.planted=false; continue;}
     h.anchor.getWorldPosition(h.now);
-    sphere.set(h.now,0.11);
-    const touchingObj=touchBoxes.some(b=>b.intersectsSphere(sphere));
-    const touchingFloor=h.now.y<=lastGround+0.11;
-
-    if(h.had && (touchingObj || touchingFloor)){
-      // Vecteur de poussée opposé au mouvement de la main
+    sphere.set(h.now,0.10);
+    const grip=touchBoxes.some(b=>b.intersectsSphere(sphere));
+    if(h.had){
       delta.subVectors(h.prev,h.now);
-      const speed=delta.length()/Math.max(dt,0.001);
-      if(speed>0.08){
-        const dir=delta.clone().normalize();
-        const strength=Math.min(speed*PUSH_FORCE,MAX_SPEED);
-        impulse.addScaledVector(dir,strength);
-        contacts++;
-      }
-      if(touchingObj) anyGrip=true;
-      if(touchingFloor){
-        anyFloor=true;
-        maxDown=Math.max(maxDown,delta.y/Math.max(dt,0.001));
-      }
+      const down=delta.y/dt;
+      if(h.now.y<=lastGround+0.07 && down>0.25) h.planted=true;
+      if(h.planted && ((delta.y<-0.001 && resting) || down<-0.5)) h.planted=false;
+      if(h.now.y<=lastGround+0.12 && down>1.2){ hit=Math.max(hit,down); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
+      if(grip || h.planted){ holding=true; push.add(delta.clampLength(0,0.1)); count++; }
+      else if(h.now.y<=lastGround+0.07){ delta.y=0; push.add(delta.clampLength(0,0.1)); count++; }
     }
   }
-
-  if(contacts>0){
-    impulse.divideScalar(contacts);
-    // Mélange fluide de l'élan existant et de la poussée (sans couper la vitesse)
-    velX=THREE.MathUtils.clamp(velX*0.65+impulse.x*0.95,-MAX_SPEED,MAX_SPEED);
-    velZ=THREE.MathUtils.clamp(velZ*0.65+impulse.z*0.95,-MAX_SPEED,MAX_SPEED);
-    if(impulse.y>0.35){
-      velY=Math.max(velY*0.5,Math.min(impulse.y*JUMP_BOOST,4.6));
-      if(thumpWait<=0){ playThump(impulse.y*0.4); thumpWait=0.14; }
-    } else if(anyGrip && impulse.y>-0.2 && velY<0){
-      // Petit maintien d'accroche sur un rebord/caisse au lieu d'une chute sèche
-      velY*=0.35;
-    }
+  if(count) rig.position.addScaledVector(push,1/count);
+  if(hit && grounded && velY<=0.25){
+    playThump(hit*0.5);
+    velY=Math.min(hit*JUMP,4.2);
+    velX=THREE.MathUtils.clamp(hitX*0.8,-3,3);
+    velZ=THREE.MathUtils.clamp(hitZ*0.8,-3,3);
+    for(const h of Object.values(hands)) h.planted=false;
+    holding=false;
+  }
+  if(holding && grounded){ velX=velY=velZ=0; }
+  else{
+    velY-=GRAVITY*dt;
+    rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
   }
 
-  // Gravité + traînée (au sol : glisse avec frottement ; en l'air : quasi libre)
-  velY-=GRAVITY*dt;
-  const drag=grounded ? Math.exp(-FLOOR_FRICTION*dt) : Math.exp(-AIR_DRAG*dt);
-  velX*=drag;
-  velZ*=drag;
-
-  rig.position.x+=velX*dt;
-  rig.position.y+=velY*dt;
-  rig.position.z+=velZ*dt;
-
-  // Rotation par crans autour de la tête
   turnWait-=dt;
   if(turnWait<=0 && Math.abs(turnX)>0.6){
     const a=-Math.sign(turnX)*Math.PI/4;
@@ -509,8 +482,8 @@ function move(dt){
   let ground=0;
   for(const c of colliders){
     if(c.type==='box'){
-      const insideXZ=x>=c.minX-0.06 && x<=c.maxX+0.06 && z>=c.minZ-0.06 && z<=c.maxZ+0.06;
-      if(feet>=c.maxY-0.18 && insideXZ){
+      const insideXZ = x>=c.minX-0.05 && x<=c.maxX+0.05 && z>=c.minZ-0.05 && z<=c.maxZ+0.05;
+      if(feet>=c.maxY-0.14 && insideXZ){
         ground=Math.max(ground,c.maxY);
       } else if(feet<c.maxY-0.04){
         const cx=THREE.MathUtils.clamp(x,c.minX,c.maxX);
@@ -518,12 +491,8 @@ function move(dt){
         const dx=x-cx, dz=z-cz, d=Math.hypot(dx,dz);
         if(d<R){
           if(d>0.0001){
-            const nx=dx/d, nz=dz/d;
-            rig.position.x+=nx*(R-d);
-            rig.position.z+=nz*(R-d);
-            // Rebond léger le long de la normale sans tuer la vitesse tangentielle
-            const vn=velX*nx+velZ*nz;
-            if(vn<0){ velX-=vn*nx*1.2; velZ-=vn*nz*1.2; }
+            rig.position.x+=(dx/d)*(R-d);
+            rig.position.z+=(dz/d)*(R-d);
           } else {
             const penX=Math.min(Math.abs(x-c.minX),Math.abs(c.maxX-x));
             const penZ=Math.min(Math.abs(z-c.minZ),Math.abs(c.maxZ-z));
@@ -535,14 +504,12 @@ function move(dt){
       }
     } else if(c.type==='cyl'){
       const dx=x-c.x, dz=z-c.z, d=Math.hypot(dx,dz);
-      if(feet>=c.maxY-0.18 && d<=c.r+0.05){
+      if(feet>=c.maxY-0.14 && d<=c.r+0.04){
         ground=Math.max(ground,c.maxY);
       } else if(feet<c.maxY-0.04 && d<c.r+R){
         const nx=d>0.0001?dx/d:1, nz=d>0.0001?dz/d:0;
         rig.position.x+=nx*(c.r+R-d);
         rig.position.z+=nz*(c.r+R-d);
-        const vn=velX*nx+velZ*nz;
-        if(vn<0){ velX-=vn*nx*1.2; velZ-=vn*nz*1.2; }
         x=rig.position.x+head.x; z=rig.position.z+head.z;
       }
     }
@@ -550,9 +517,12 @@ function move(dt){
 
   lastGround=ground;
   if(feet<=ground){
-    if(velY<-1.4 && thumpWait<=0){ playThump(Math.abs(velY)*0.25); thumpWait=0.14; }
     rig.position.y=ground+EYE-head.y;
-    if(velY<0) velY=0;
+    if(velY<=0){
+      velY=0;
+      const damp=Math.exp(-10*dt);
+      velX*=damp; velZ*=damp;
+    }
   }
   if(rig.position.y>ROOM_H-0.2-head.y){rig.position.y=ROOM_H-0.2-head.y; velY=Math.min(velY,0);}
 
@@ -587,7 +557,7 @@ function paint(){
 function draw(){
   const text=(t,x,y,size=30,c='#4dff7a')=>{sg.fillStyle=c; sg.font=`bold ${size}px Courier New`; sg.fillText(t,x,y);};
   sg.fillStyle='#021206'; sg.fillRect(0,0,512,384);
-  text('v16',450,372,20);
+  text('v17',450,372,20);
   if(page==='start'){ text('SECTEUR 6',120,140,50); text('APPUIE SUR UNE TOUCHE',60,230,30); }
   else{
     sg.fillStyle='#4dff7a'; sg.fillRect(145,20,3,330);
