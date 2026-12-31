@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 11</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 12</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -114,7 +114,7 @@ box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
 const screenTex=tex(256,g=>{
   g.fillStyle='#021206'; g.fillRect(0,0,256,256);
   g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
-  g.font='18px Courier New'; g.fillText('VERSION 11',30,130); g.fillText('> _',30,180);
+  g.font='18px Courier New'; g.fillText('VERSION 12',30,130); g.fillText('> _',30,180);
 });
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
 screen.position.set(-0.1,1.16,-2.466);
@@ -161,7 +161,7 @@ for(let i=0;i<pos.count;i++){
   colors.push(c.r,c.g,c.b);
 }
 shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-part(shape,new THREE.MeshStandardMaterial({vertexColors:true,map:hairs,roughness:0.95}),body);
+part(shape,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.65}),body);
 
 // visage (visible seulement dans le miroir pour ne pas gêner la vue)
 const face=new THREE.Group(); body.add(face);
@@ -181,32 +181,111 @@ face.visible=false;
 const reflect=mirror.onBeforeRender;
 mirror.onBeforeRender=function(...a){face.visible=true; reflect.apply(this,a); face.visible=false;};
 
-// mains rondes à trois doigts + bras
+// mains lisses (une seule forme) : pouce, index, majeur
+const rubber=new THREE.MeshStandardMaterial({color:GREEN,roughness:0.65});
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const line=new THREE.Line3(), near=new THREE.Vector3();
+function capDist(p,c){ line.set(c[0],c[1]); line.closestPointToPoint(p,true,near); return p.distanceTo(near)-c[2]; }
+const smin=(a,b)=>{const k=0.018, h=Math.max(k-Math.abs(a-b),0)/k; return Math.min(a,b)-h*h*k*0.25;};
+function makeHand(s){
+  const fingers=[
+    [V(-s*0.026,-0.004,0.018),V(-s*0.078,-0.012,-0.032),0.02],  // pouce
+    [V(-s*0.022,0,-0.028),V(-s*0.03,0,-0.11),0.018],            // index
+    [V(s*0.022,0,-0.028),V(s*0.03,0,-0.11),0.018]];             // majeur
+  const palm=[[V(-s*0.016,0,0.015),V(-s*0.022,0,-0.03),0.028],[V(s*0.016,0,0.015),V(s*0.022,0,-0.03),0.028],
+    [V(0,0,0.085),V(0,0,0.01),0.043]];
+  const sdf=p=>[...palm,...fingers].reduce((d,c)=>smin(d,capDist(p,c)),1);
+  const step=0.006, min=[-0.114,-0.06,-0.144], n=[39,21,49], P=new THREE.Vector3();
+  const id=(i,j,k)=>i+n[0]*(j+n[1]*k), val=new Float32Array(n[0]*n[1]*n[2]), cell=new Int32Array(val.length);
+  const at=(i,j,k)=>P.set(min[0]+i*step,min[1]+j*step,min[2]+k*step);
+  for(let k=0;k<n[2];k++)for(let j=0;j<n[1];j++)for(let i=0;i<n[0];i++) val[id(i,j,k)]=sdf(at(i,j,k));
+  const verts=[], index=[];
+  for(let k=0;k<n[2]-1;k++)for(let j=0;j<n[1]-1;j++)for(let i=0;i<n[0]-1;i++){
+    let x=0,y=0,z=0,c=0;
+    for(let a=0;a<3;a++)for(let e=0;e<4;e++){
+      const o=[0,0,0]; o[(a+1)%3]=e&1; o[(a+2)%3]=e>>1;
+      const q=[...o]; q[a]=1;
+      const v0=val[id(i+o[0],j+o[1],k+o[2])], v1=val[id(i+q[0],j+q[1],k+q[2])];
+      if((v0<0)===(v1<0)) continue;
+      const t=v0/(v0-v1); x+=o[0]+(a===0?t:0); y+=o[1]+(a===1?t:0); z+=o[2]+(a===2?t:0); c++;
+    }
+    if(!c) continue;
+    cell[id(i,j,k)]=verts.length/3;
+    const v=at(i+x/c,j+y/c,k+z/c); verts.push(v.x,v.y,v.z);
+  }
+  const stride=[1,n[0],n[0]*n[1]];
+  for(let k=1;k<n[2]-1;k++)for(let j=1;j<n[1]-1;j++)for(let i=1;i<n[0]-1;i++)for(let a=0;a<3;a++){
+    const p=id(i,j,k), inside=val[p]<0;
+    if(inside===(val[p+stride[a]]<0)) continue;
+    const u=stride[(a+1)%3], w=stride[(a+2)%3];
+    const q=[cell[p-u-w],cell[p-w],cell[p],cell[p-u]];
+    if(!inside) q.reverse();
+    index.push(q[0],q[1],q[2],q[0],q[2],q[3]);
+  }
+  const normals=[], weights=[];
+  for(let i=0;i<verts.length;i+=3){
+    const p=V(verts[i],verts[i+1],verts[i+2]), e=0.002;
+    const g=V(...[V(e,0,0),V(0,e,0),V(0,0,e)].map(d=>sdf(p.clone().add(d))-sdf(p.clone().sub(d)))).normalize();
+    normals.push(g.x,g.y,g.z);
+    weights.push(fingers.map((f,fi)=>{
+      const dir=f[1].clone().sub(f[0]), t=p.clone().sub(f[0]).dot(dir)/dir.lengthSq();
+      const others=Math.min(...[...palm,...fingers.filter((_,o)=>o!==fi)].map(c=>capDist(p,c)));
+      const own=THREE.MathUtils.clamp((others-capDist(p,f))/0.02+0.6,0,1);
+      return THREE.MathUtils.smoothstep(t,0.05,0.7)*own;
+    }));
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  geo.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geo.setIndex(index);
+  const axes=fingers.map(f=>f[1].clone().sub(f[0]).cross(V(0,-1,0)).normalize());
+  return {geo,fingers,axes,weights,base:verts,baseN:normals};
+}
+function bendFingers(h){
+  let moved=false;
+  h.want.forEach((t,i)=>{ const d=t-h.bend[i]; if(Math.abs(d)>0.005){h.bend[i]+=d*0.35; moved=true;} });
+  if(!moved) return;
+  const m=h.model, pos=m.geo.attributes.position, nor=m.geo.attributes.normal, p=new THREE.Vector3(), nn=new THREE.Vector3();
+  for(let i=0;i<pos.count;i++){
+    p.fromArray(m.base,i*3); nn.fromArray(m.baseN,i*3);
+    for(let f=0;f<3;f++){
+      const a=m.weights[i][f]*h.bend[f]*(f?1.5:1.0);
+      if(a<0.001) continue;
+      p.sub(m.fingers[f][0]).applyAxisAngle(m.axes[f],a).add(m.fingers[f][0]);
+      nn.applyAxisAngle(m.axes[f],a);
+    }
+    pos.setXYZ(i,p.x,p.y,p.z); nor.setXYZ(i,nn.x,nn.y,nn.z);
+  }
+  pos.needsUpdate=nor.needsUpdate=true;
+}
 const hands={};
 for(const [name,sign] of [['left',-1],['right',1]]){
   const anchor=new THREE.Group(); rig.add(anchor);
-  part(ball(0.06),furMat,anchor).scale.set(1.1,0.75,1.05);
-  for(const i of [-1.5,-0.5,0.5,1.5]){
-    const f=part(new THREE.CapsuleGeometry(0.018,0.04,6,10),furMat,anchor,i*0.033,-0.012,-0.072);
-    f.rotation.x=Math.PI/2-0.25;
-  }
-  part(new THREE.CapsuleGeometry(0.02,0.03,6,10),furMat,anchor,-sign*0.072,-0.015,-0.02).rotation.set(Math.PI/2,0,sign*0.8);
-  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.155,-0.24,0); body.add(shoulder);
-  const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
-  hands[name]={sign,anchor,shoulder,arm,connected:false,had:false,touching:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
+  const model=makeHand(sign);
+  part(model.geo,rubber,anchor).frustumCulled=false;
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.125,-0.25,0); body.add(shoulder);
+  const arm=new THREE.Mesh(new THREE.BufferGeometry(),rubber); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
+  hands[name]={sign,anchor,model,shoulder,arm,want:[0,0,0],bend:[0,0,0],connected:false,had:false,planted:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
 }
 function drawArm(h){
-  const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
-  const out=new THREE.Vector3(h.sign*0.12,0.04,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
-  const elbow=a.clone().lerp(b,0.45).add(out);
-  h.arm.geometry.dispose();
-  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,elbow,b]),24,0.048,14);
+  bendFingers(h);
+  const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.localToWorld(V(0,0,0.085));
+  const back=h.anchor.localToWorld(V(0,0,0.16));
+  const out=V(h.sign*0.11,0.03,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
+  const curve=new THREE.CatmullRomCurve3([a,a.clone().lerp(back,0.5).add(out),back,b]);
+  const N=32, R=16, geo=new THREE.TubeGeometry(curve,N,0.043,R), pos=geo.attributes.position, p=new THREE.Vector3();
+  for(let i=0;i<=N;i++){
+    const c=curve.getPointAt(i/N), k=1+0.8*(1-i/N)**4; // épaule évasée, sans cassure
+    for(let j=0;j<=R;j++){ const v=i*(R+1)+j; p.fromBufferAttribute(pos,v).sub(c).multiplyScalar(k).add(c); pos.setXYZ(v,p.x,p.y,p.z); }
+  }
+  h.arm.geometry.dispose(); h.arm.geometry=geo;
 }
 
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
 let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0;
-const JUMP=1.5; // force du saut (plus grand = plus haut)
+const GRAVITY=6;  // force de la gravité (plus petit = plus léger)
+const JUMP=1.3; // force du saut (plus grand = plus haut)
 function readControllers(frame){
   const ref=renderer.xr.getReferenceSpace(), viewer=frame.getViewerPose(ref);
   if(!viewer) return false;
@@ -222,6 +301,8 @@ function readControllers(frame){
     h.anchor.position.copy(pose.transform.position).sub(head).multiplyScalar(ARM).add(head);
     h.anchor.quaternion.copy(pose.transform.orientation);
     h.connected=true;
+    const bt=src.gamepad?.buttons;
+    if(bt) h.want=[(bt[4]?.pressed||bt[5]?.pressed)?1:0, bt[0]?.value??0, bt[1]?.value??0]; // A/B, gâchette, latéral
     if(src.handedness==='right') turnX=src.gamepad?.axes[2]??0;
   }
   return true;
@@ -234,34 +315,36 @@ function move(dt){
   rig.updateMatrixWorld(true);
   push.set(0,0,0);
   let count=0, holding=false, hit=0, hitX=0, hitZ=0;
-  const grounded=rig.position.y+head.y-EYE<=lastGround+0.3;
+  const feetNow=rig.position.y+head.y-EYE;
+  const grounded=feetNow<=lastGround+0.3, resting=feetNow<=lastGround+0.01;
   for(const h of Object.values(hands)){
-    h.touching=false;
-    if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=false; continue;}
+    if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=h.planted=false; continue;}
     h.anchor.getWorldPosition(h.now);
     sphere.set(h.now,0.08);
     const grip=h.now.y>0.12 && touchBoxes.some(b=>b.intersectsSphere(sphere));
-    h.touching=grip || h.now.y<0.1;
-    if(grip) holding=true;
-    if(h.touching && h.had){
+    if(h.had){
       delta.subVectors(h.prev,h.now);
-      // tape rapide vers le bas = saut
-      if(!grip && delta.y/dt>1.0){ hit=Math.max(hit,delta.y/dt); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
-      // relever la main du sol ne tire plus vers le bas
-      if(!grip && delta.y<0) delta.y=0;
-      push.add(delta.clampLength(0,0.1)); count++;
+      const down=delta.y/dt;
+      // poser la main en appuyant = elle reste ancrée au sol
+      if(h.now.y<0.06 && down>0.25) h.planted=true;
+      // la relever quand le ventre touche le sol (ou d'un coup sec) la libère
+      if(h.planted && ((delta.y<-0.001 && resting) || down<-1.2)) h.planted=false;
+      if(h.now.y<0.1 && down>1.4){ hit=Math.max(hit,down); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
+      if(grip || h.planted){ holding=true; push.add(delta.clampLength(0,0.1)); count++; }
+      else if(h.now.y<0.06){ delta.y=0; push.add(delta.clampLength(0,0.1)); count++; }
     }
   }
   if(count) rig.position.addScaledVector(push,1/count);
   if(hit && grounded && velY<=0.1){
-    velY=Math.min(hit*JUMP,4.5);
+    velY=Math.min(hit*JUMP,4);
     velX=THREE.MathUtils.clamp(hitX*0.8,-3,3);
     velZ=THREE.MathUtils.clamp(hitZ*0.8,-3,3);
+    for(const h of Object.values(hands)) h.planted=false;
+    holding=false;
   }
   if(holding){ velX=velY=velZ=0; }
   else{
-    if(push.y>0.002 && velY<0) velY=0;
-    velY-=9.81*dt;
+    velY-=GRAVITY*dt;
     rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
   }
 
