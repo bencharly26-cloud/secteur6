@@ -1,4 +1,4 @@
-=<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 7</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 8</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -114,7 +114,7 @@ box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
 const screenTex=tex(256,g=>{
   g.fillStyle='#021206'; g.fillRect(0,0,256,256);
   g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
-  g.font='18px Courier New'; g.fillText('VERSION 7',30,130); g.fillText('> _',30,180);
+  g.font='18px Courier New'; g.fillText('VERSION 8',30,130); g.fillText('> _',30,180);
 });
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
 screen.position.set(-0.1,1.16,-2.466);
@@ -147,13 +147,18 @@ const ball=r=>new THREE.SphereGeometry(r,24,18);
 
 const body=new THREE.Group(); bodyRoot.add(body);
 // une seule forme lisse : ventre rond, cou fin, tête ronde
-const outline=new THREE.SplineCurve([[0,-0.6],[0.1,-0.585],[0.158,-0.52],[0.17,-0.44],[0.15,-0.35],[0.105,-0.26],[0.062,-0.19],[0.065,-0.15],[0.115,-0.1],[0.14,-0.025],[0.125,0.06],[0.08,0.112],[0,0.13]].map(p=>new THREE.Vector2(...p)));
-const shape=new THREE.LatheGeometry(outline.getPoints(130),96);
+const outline=new THREE.SplineCurve([[0,-0.6],[0.072,-0.59],[0.122,-0.56],[0.151,-0.505],[0.155,-0.46],[0.142,-0.388],[0.135,-0.316],[0.126,-0.253],[0.108,-0.208],[0.095,-0.176],[0.105,-0.152],[0.153,-0.118],[0.176,-0.062],[0.16,0.008],[0.122,0.072],[0.072,0.112],[0,0.13]].map(p=>new THREE.Vector2(...p)));
+const shape=new THREE.LatheGeometry(outline.getPoints(160),96);
 const pos=shape.attributes.position, colors=[];
+const MUZZLE=new THREE.Color('#6ca866');
 for(let i=0;i<pos.count;i++){
   const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
-  const belly=z<0 && (x/0.11)**2+((y+0.42)/0.14)**2<1;
-  const c=belly?CREAM:GREEN; colors.push(c.r,c.g,c.b);
+  const c=GREEN.clone();
+  if(z<0){
+    c.lerp(MUZZLE,THREE.MathUtils.clamp((1-Math.hypot(x/0.11,(y+0.07)/0.06))*3,0,1));
+    c.lerp(CREAM,THREE.MathUtils.clamp((1-Math.hypot(x/0.098,(y+0.405)/0.148))*15,0,1));
+  }
+  colors.push(c.r,c.g,c.b);
 }
 shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 part(shape,new THREE.MeshStandardMaterial({vertexColors:true,map:hairs,roughness:0.95}),body);
@@ -162,12 +167,13 @@ part(shape,new THREE.MeshStandardMaterial({vertexColors:true,map:hairs,roughness
 const face=new THREE.Group(); body.add(face);
 const shiny=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
 for(const s of [-1,1]){
-  const eye=new THREE.Group(); eye.position.set(s*0.062,0.035,-0.112); eye.rotation.y=-s*0.4; face.add(eye);
-  part(ball(0.042),shiny(0xf5f4ec),eye).scale.z=0.75;
-  part(ball(0.026),shiny(0x6b4320),eye,0,0,-0.027).scale.z=0.35;
-  part(ball(0.017),shiny(0x080604),eye,0,0,-0.033).scale.z=0.35;
-  part(ball(0.006),new THREE.MeshBasicMaterial({color:0xffffff}),eye,-0.008,0.01,-0.039);
-  part(new THREE.CapsuleGeometry(0.0035,0.024,4,8),shiny(0x111111),face,s*0.011,-0.045,-0.139).rotation.z=s*0.95;
+  const eye=new THREE.Group(); eye.position.set(s*0.078,0.015,-0.14); eye.rotation.y=-s*0.45; face.add(eye);
+  part(new THREE.TorusGeometry(0.047,0.009,12,32),mat(hairs,0.95,0,0x3f7a48),eye,0,0,-0.006);
+  part(ball(0.047),shiny(0xf5f4ec),eye).scale.z=0.7;
+  part(ball(0.031),shiny(0x6b4320),eye,-s*0.004,0,-0.027).scale.z=0.35;
+  part(ball(0.021),shiny(0x080604),eye,-s*0.004,0,-0.033).scale.z=0.35;
+  part(ball(0.007),new THREE.MeshBasicMaterial({color:0xffffff}),eye,0.008,0.012,-0.041);
+  part(new THREE.CapsuleGeometry(0.0038,0.026,4,8),shiny(0x111111),face,s*0.012,-0.07,-0.178).rotation.z=s*0.95;
 }
 face.visible=false;
 const reflect=mirror.onBeforeRender;
@@ -177,21 +183,22 @@ mirror.onBeforeRender=function(...a){face.visible=true; reflect.apply(this,a); f
 const hands={};
 for(const [name,sign] of [['left',-1],['right',1]]){
   const anchor=new THREE.Group(); rig.add(anchor);
-  part(ball(0.042),furMat,anchor).scale.set(1,0.8,1.1);
+  part(ball(0.044),furMat,anchor).scale.set(1.05,0.8,1);
   for(const i of [-1,0,1]){
-    const f=part(new THREE.CapsuleGeometry(0.014,0.035,6,10),furMat,anchor,i*0.028,-0.008,-0.055);
-    f.rotation.set(Math.PI/2,0,i*0.35);
+    const f=part(new THREE.CapsuleGeometry(0.014,0.035,6,10),furMat,anchor,i*0.03,-0.008,-0.05);
+    f.rotation.set(Math.PI/2,0,i*0.4);
+    part(ball(0.019),furMat,anchor,i*0.043,-0.008,-0.078-(i?0:0.008));
   }
-  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.095,-0.29,0); body.add(shoulder);
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.11,-0.255,0); body.add(shoulder);
   const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
   hands[name]={sign,anchor,shoulder,arm,connected:false,had:false,touching:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
 }
 function drawArm(h){
   const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
-  const out=new THREE.Vector3(h.sign*0.09,0.02,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
+  const out=new THREE.Vector3(h.sign*0.085,0.035,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
   const elbow=a.clone().lerp(b,0.45).add(out);
   h.arm.geometry.dispose();
-  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,elbow,b]),20,0.027,10);
+  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,elbow,b]),24,0.033,14);
 }
 
 // ---------- MANETTES ----------
