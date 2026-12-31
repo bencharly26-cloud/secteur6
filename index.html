@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 17</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 18</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -39,7 +39,7 @@ rig.add(camera,bodyRoot);
 scene.add(rig);
 
 // ---------- AUDIO PROCEDURAL (Web Audio API) ----------
-let audioCtx=null;
+let audioCtx=null, lastCreakTime=0;
 function initAudio(){
   if(audioCtx) return;
   const AC=window.AudioContext||window.webkitAudioContext;
@@ -65,6 +65,33 @@ function playThump(strength=1){
   o.type='sine'; o.frequency.setValueAtTime(95,t); o.frequency.exponentialRampToValueAtTime(32,t+0.12);
   g.gain.setValueAtTime(Math.min(0.22,0.08*strength),t); g.gain.exponentialRampToValueAtTime(0.001,t+0.14);
   o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+0.15);
+}
+function playCreak(duration=0.65){
+  if(!audioCtx) return;
+  const now=audioCtx.currentTime;
+  if(now-lastCreakTime<0.9) return;
+  lastCreakTime=now;
+  const osc=audioCtx.createOscillator();
+  const lfo=audioCtx.createOscillator();
+  const lfoGain=audioCtx.createGain();
+  const filter=audioCtx.createBiquadFilter();
+  const gain=audioCtx.createGain();
+  osc.type='sawtooth';
+  osc.frequency.setValueAtTime(145,now);
+  osc.frequency.exponentialRampToValueAtTime(92,now+duration);
+  lfo.type='sine';
+  lfo.frequency.setValueAtTime(19,now);
+  lfoGain.gain.setValueAtTime(28,now);
+  filter.type='bandpass';
+  filter.frequency.setValueAtTime(520,now);
+  filter.Q.setValueAtTime(7,now);
+  gain.gain.setValueAtTime(0.001,now);
+  gain.gain.linearRampToValueAtTime(0.09,now+0.08);
+  gain.gain.exponentialRampToValueAtTime(0.001,now+duration);
+  lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+  osc.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+  lfo.start(now); osc.start(now);
+  lfo.stop(now+duration+0.02); osc.stop(now+duration+0.02);
 }
 
 // ---------- TEXTURES ----------
@@ -146,18 +173,58 @@ for(const z of [-3.18,-1.0,1.0,3.18]){
 box(0.06,0.14,6.4,dark,-ROOM_W/2+0.08,0.07,0,false);
 box(0.06,0.14,6.4,dark,ROOM_W/2-0.08,0.07,0,false);
 
-// Porte blindée fermée sur le mur arrière
-box(1.5,2.4,0.1,steel,0,1.2,Z_FRONT-0.08,true,false);
-box(1.66,2.48,0.06,dark,0,1.24,Z_FRONT-0.06,false,false);
-box(0.08,0.22,0.08,yellowMat,-0.55,1.1,Z_FRONT-0.16,false,false);
-const signTex=tex(256,g=>{
-  g.fillStyle='#1a0505'; g.fillRect(0,0,256,256);
-  g.strokeStyle='#ff4d4d'; g.lineWidth=10; g.strokeRect(10,10,236,236);
-  g.fillStyle='#ff4d4d'; g.font='bold 46px Courier New'; g.textAlign='center';
-  g.fillText('SECTEUR 6',128,110); g.fillText('VERROUILLE',128,175);
-});
-const doorSign=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.38),new THREE.MeshBasicMaterial({map:signTex}));
+// Porte blindée pivotante + cadre + panneau dynamique
+const DOOR_W=1.5, DOOR_H=2.4, DOOR_Z=Z_FRONT-0.08;
+box(DOOR_W+0.16,DOOR_H+0.08,0.06,dark,0,1.24,Z_FRONT-0.06,false,false);
+const doorPivot=new THREE.Group();
+doorPivot.position.set(-DOOR_W/2,0,DOOR_Z);
+scene.add(doorPivot);
+const doorPanel=new THREE.Mesh(new RoundedBoxGeometry(DOOR_W,DOOR_H,0.1,2,0.01),steel);
+doorPanel.position.set(DOOR_W/2,DOOR_H/2,0);
+doorPanel.castShadow=doorPanel.receiveShadow=true;
+doorPivot.add(doorPanel);
+const doorHandle=new THREE.Mesh(new RoundedBoxGeometry(0.08,0.22,0.08,2,0.01),yellowMat);
+doorHandle.position.set(DOOR_W-0.2,1.1,-0.08);
+doorHandle.castShadow=true;
+doorPivot.add(doorHandle);
+
+const signCanvas=document.createElement('canvas'); signCanvas.width=256; signCanvas.height=256;
+const signCtx=signCanvas.getContext('2d');
+const signTex=new THREE.CanvasTexture(signCanvas); signTex.colorSpace=THREE.SRGBColorSpace;
+let doorUnlocked=false;
+function drawDoorSign(unlocked){
+  doorUnlocked=unlocked;
+  const col=unlocked?'#4dff7a':'#ff4d4d';
+  const bg=unlocked?'#051a0c':'#1a0505';
+  signCtx.fillStyle=bg; signCtx.fillRect(0,0,256,256);
+  signCtx.strokeStyle=col; signCtx.lineWidth=10; signCtx.strokeRect(10,10,236,236);
+  signCtx.fillStyle=col; signCtx.font='bold 42px Courier New'; signCtx.textAlign='center';
+  signCtx.fillText('SECTEUR 6',128,108);
+  signCtx.fillText(unlocked?'DEVERROUILLE':'VERROUILLE',128,175);
+  signTex.needsUpdate=true;
+}
+drawDoorSign(false);
+const doorSign=new THREE.Mesh(new THREE.PlaneGeometry(0.96,0.38),new THREE.MeshBasicMaterial({map:signTex}));
 doorSign.rotation.y=Math.PI; doorSign.position.set(0,2.72,Z_FRONT-0.08); scene.add(doorSign);
+
+// Collision de la porte (mise à jour selon l'ouverture)
+const doorCollider={type:'box',minX:-DOOR_W/2,maxX:DOOR_W/2,minZ:DOOR_Z-0.08,maxZ:DOOR_Z+0.08,maxY:DOOR_H};
+colliders.push(doorCollider);
+const doorTouchBox=new THREE.Box3();
+touchBoxes.push(doorTouchBox);
+function syncDoorCollision(){
+  doorPivot.updateMatrixWorld(true);
+  doorTouchBox.setFromObject(doorPanel);
+  const openRatio=THREE.MathUtils.clamp(doorPivot.rotation.y/1.2,0,1);
+  if(openRatio>0.65){
+    doorCollider.minX=-DOOR_W/2-0.16; doorCollider.maxX=-DOOR_W/2+0.16;
+    doorCollider.minZ=DOOR_Z-DOOR_W; doorCollider.maxZ=DOOR_Z+0.08;
+  }else{
+    doorCollider.minX=-DOOR_W/2; doorCollider.maxX=DOOR_W/2;
+    doorCollider.minZ=DOOR_Z-0.12; doorCollider.maxZ=DOOR_Z+0.12;
+  }
+}
+syncDoorCollision();
 
 // Tuyau industriel
 const pipe=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.055,6.4,12),steel);
@@ -170,19 +237,19 @@ mirror.rotation.y=Math.PI/2;
 mirror.position.set(-ROOM_W/2+0.125,1.125,-0.55);
 scene.add(mirror);
 
-// Bureau bas et PC rétro
+// Bureau bas et PC rétro + collisions complètes
 const DESK_Z=-2.78;
-box(1.6,0.07,0.75,wood,0,0.42,DESK_Z,false,true);
-for(const x of [-0.72,0.72]) for(const z of [DESK_Z-0.31,DESK_Z+0.31]) box(0.07,0.39,0.07,dark,x,0.195,z,false);
-box(0.58,0.48,0.14,beige,-0.1,0.8,DESK_Z-0.02,false);
-box(0.46,0.38,0.3,beige,-0.1,0.8,DESK_Z-0.23,false);
-box(0.5,0.385,0.02,dark,-0.1,0.815,DESK_Z+0.048,false);
-box(0.22,0.1,0.2,beige,-0.1,0.5,DESK_Z-0.08,false);
-box(0.22,0.48,0.46,beige,0.48,0.695,DESK_Z-0.12,false);
+box(1.6,0.07,0.75,wood,0,0.42,DESK_Z,true,true);
+for(const x of [-0.72,0.72]) for(const z of [DESK_Z-0.31,DESK_Z+0.31]) box(0.07,0.39,0.07,dark,x,0.195,z,true,true);
+box(0.58,0.48,0.14,beige,-0.1,0.8,DESK_Z-0.02,true,true);
+box(0.46,0.38,0.3,beige,-0.1,0.8,DESK_Z-0.23,false,true);
+box(0.5,0.385,0.02,dark,-0.1,0.815,DESK_Z+0.048,false,false);
+box(0.22,0.1,0.2,beige,-0.1,0.5,DESK_Z-0.08,true,true);
+box(0.22,0.48,0.46,beige,0.48,0.695,DESK_Z-0.12,true,true);
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.345),new THREE.MeshBasicMaterial({toneMapped:false}));
 screen.position.set(-0.1,0.815,DESK_Z+0.062);
 scene.add(screen);
-box(0.92,0.018,0.26,dark,-0.02,0.456,DESK_Z+0.18,false);
+box(0.92,0.018,0.26,dark,-0.02,0.456,DESK_Z+0.18,true,true);
 cable([[-0.1,0.75,DESK_Z-0.38],[-0.1,0.4,DESK_Z-0.42],[-0.1,0.03,DESK_Z-0.45]],0.012);
 cable([[0.48,0.62,DESK_Z-0.35],[0.48,0.25,DESK_Z-0.42],[0.35,0.03,DESK_Z-0.45]],0.014);
 cable([[-0.02,0.456,DESK_Z+0.05],[-0.02,0.456,DESK_Z-0.05],[0.4,0.47,DESK_Z-0.15]],0.008);
@@ -422,7 +489,27 @@ function readControllers(frame){
   return true;
 }
 
-// ---------- DÉPLACEMENT ET GRAVITÉ (BASE v15 + MAINS ACTIVES EN L'AIR) ----------
+// ---------- ANIMATION DE LA PORTE ----------
+function updateDoor(dt,playerX,playerZ){
+  const dist=Math.hypot(playerX,DOOR_Z-playerZ);
+  const near=dist<2.6;
+  const touching=dist<1.25;
+  if(near!==doorUnlocked) drawDoorSign(near);
+
+  let targetAngle=0;
+  if(touching) targetAngle=1.48;
+  else if(near) targetAngle=0.28;
+
+  const prevAngle=doorPivot.rotation.y;
+  const diff=targetAngle-prevAngle;
+  if(Math.abs(diff)>0.002){
+    doorPivot.rotation.y+=diff*Math.min(1,dt*4.5);
+    if(diff>0.015 && Math.abs(prevAngle-targetAngle)>0.12) playCreak(touching?0.85:0.45);
+    syncDoorCollision();
+  }
+}
+
+// ---------- DÉPLACEMENT ET GRAVITÉ (BASE v15) ----------
 const sphere=new THREE.Sphere(), push=new THREE.Vector3(), delta=new THREE.Vector3(), w=new THREE.Vector3(), up=new THREE.Vector3(0,1,0);
 const headWorld=()=>rig.localToWorld(w.copy(head));
 function move(dt){
@@ -434,20 +521,20 @@ function move(dt){
   for(const h of Object.values(hands)){
     if(!h.connected){h.anchor.position.set(head.x+h.sign*0.2,head.y-0.45,head.z-0.1); h.had=h.planted=false; continue;}
     h.anchor.getWorldPosition(h.now);
-    sphere.set(h.now,0.10);
-    const grip=touchBoxes.some(b=>b.intersectsSphere(sphere));
+    sphere.set(h.now,0.08);
+    const grip=h.now.y>0.12 && touchBoxes.some(b=>b.intersectsSphere(sphere));
     if(h.had){
       delta.subVectors(h.prev,h.now);
       const down=delta.y/dt;
-      if(h.now.y<=lastGround+0.07 && down>0.25) h.planted=true;
-      if(h.planted && ((delta.y<-0.001 && resting) || down<-0.5)) h.planted=false;
-      if(h.now.y<=lastGround+0.12 && down>1.2){ hit=Math.max(hit,down); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
+      if(h.now.y<0.06 && down>0.25) h.planted=true;
+      if(h.planted && ((delta.y<-0.001 && resting) || down<-1.2)) h.planted=false;
+      if(h.now.y<0.1 && down>1.4){ hit=Math.max(hit,down); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
       if(grip || h.planted){ holding=true; push.add(delta.clampLength(0,0.1)); count++; }
-      else if(h.now.y<=lastGround+0.07){ delta.y=0; push.add(delta.clampLength(0,0.1)); count++; }
+      else if(h.now.y<0.06){ delta.y=0; push.add(delta.clampLength(0,0.1)); count++; }
     }
   }
   if(count) rig.position.addScaledVector(push,1/count);
-  if(hit && grounded && velY<=0.25){
+  if(hit && grounded && velY<=0.1){
     playThump(hit*0.5);
     velY=Math.min(hit*JUMP,4.2);
     velX=THREE.MathUtils.clamp(hitX*0.8,-3,3);
@@ -455,7 +542,7 @@ function move(dt){
     for(const h of Object.values(hands)) h.planted=false;
     holding=false;
   }
-  if(holding && grounded){ velX=velY=velZ=0; }
+  if(holding){ velX=velY=velZ=0; }
   else{
     velY-=GRAVITY*dt;
     rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
@@ -470,13 +557,13 @@ function move(dt){
     rig.rotation.y+=a; turnWait=0.3;
   }
 
-  // Bornes de la pièce
   rig.updateMatrixWorld(true);
   const p=headWorld().clone();
   let x=THREE.MathUtils.clamp(p.x,-1.95,1.95), z=THREE.MathUtils.clamp(p.z,-2.95,2.95);
   rig.position.x+=x-p.x; rig.position.z+=z-p.z;
 
-  // Collisions solides (caisses + tonneau + bureau)
+  updateDoor(dt,x,z);
+
   const feet=rig.position.y+head.y-EYE;
   const R=0.18;
   let ground=0;
@@ -516,14 +603,7 @@ function move(dt){
   }
 
   lastGround=ground;
-  if(feet<=ground){
-    rig.position.y=ground+EYE-head.y;
-    if(velY<=0){
-      velY=0;
-      const damp=Math.exp(-10*dt);
-      velX*=damp; velZ*=damp;
-    }
-  }
+  if(feet<=ground){rig.position.y=ground+EYE-head.y; if(velY<=0){velX=velY=velZ=0;}}
   if(rig.position.y>ROOM_H-0.2-head.y){rig.position.y=ROOM_H-0.2-head.y; velY=Math.min(velY,0);}
 
   rig.updateMatrixWorld(true);
@@ -557,7 +637,7 @@ function paint(){
 function draw(){
   const text=(t,x,y,size=30,c='#4dff7a')=>{sg.fillStyle=c; sg.font=`bold ${size}px Courier New`; sg.fillText(t,x,y);};
   sg.fillStyle='#021206'; sg.fillRect(0,0,512,384);
-  text('v17',450,372,20);
+  text('v18',450,372,20);
   if(page==='start'){ text('SECTEUR 6',120,140,50); text('APPUIE SUR UNE TOUCHE',60,230,30); }
   else{
     sg.fillStyle='#4dff7a'; sg.fillRect(145,20,3,330);
@@ -645,7 +725,7 @@ btn.addEventListener('click',async()=>{
     initAudio();
     const session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
     session.addEventListener('end',()=>{renderer.setAnimationLoop(null); renderer.domElement.style.display='none'; ui.style.display='block';});
-    rig.position.set(0,0,0.6); rig.rotation.set(0,0,0); velY=velX=velZ=0;
+    rig.position.set(0,0,0.6); rig.rotation.set(0,0,0); velY=0;
     ui.style.display='none'; renderer.domElement.style.display='block';
     await renderer.xr.setSession(session);
     renderer.setAnimationLoop(loop);
