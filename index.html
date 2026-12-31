@@ -15,7 +15,7 @@ button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;pa
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 8</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 10</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -114,7 +114,7 @@ box(0.52,0.035,0.2,beige,-0.1,0.835,-2.34,false);
 const screenTex=tex(256,g=>{
   g.fillStyle='#021206'; g.fillRect(0,0,256,256);
   g.fillStyle='#4dff7a'; g.font='bold 30px Courier New'; g.fillText('SECTEUR 6',30,80);
-  g.font='18px Courier New'; g.fillText('VERSION 8',30,130); g.fillText('> _',30,180);
+  g.font='18px Courier New'; g.fillText('VERSION 10',30,130); g.fillText('> _',30,180);
 });
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.43,0.32),new THREE.MeshBasicMaterial({map:screenTex,toneMapped:false}));
 screen.position.set(-0.1,1.16,-2.466);
@@ -132,7 +132,7 @@ scene.add(lamp);
 
 // ---------- PERSONNAGE ----------
 const EYE=0.6;   // hauteur des yeux quand le ventre touche le sol
-const ARM=0.6;   // bras de petite créature
+const ARM=1.05;  // longueur des bras (plus grand = plus longs)
 const GREEN=new THREE.Color('#4f9058'), CREAM=new THREE.Color('#e6dcc0');
 const hairs=tex(256,g=>{
   g.fillStyle='#fff'; g.fillRect(0,0,256,256);
@@ -147,7 +147,7 @@ const ball=r=>new THREE.SphereGeometry(r,24,18);
 
 const body=new THREE.Group(); bodyRoot.add(body);
 // une seule forme lisse : ventre rond, cou fin, tête ronde
-const outline=new THREE.SplineCurve([[0,-0.6],[0.072,-0.59],[0.122,-0.56],[0.151,-0.505],[0.155,-0.46],[0.142,-0.388],[0.135,-0.316],[0.126,-0.253],[0.108,-0.208],[0.095,-0.176],[0.105,-0.152],[0.153,-0.118],[0.176,-0.062],[0.16,0.008],[0.122,0.072],[0.072,0.112],[0,0.13]].map(p=>new THREE.Vector2(...p)));
+const outline=new THREE.SplineCurve([[0,-0.6],[0.07,-0.59],[0.11,-0.555],[0.125,-0.49],[0.13,-0.42],[0.15,-0.34],[0.182,-0.27],[0.188,-0.22],[0.152,-0.17],[0.128,-0.145],[0.14,-0.12],[0.165,-0.07],[0.155,0],[0.12,0.075],[0.07,0.13],[0,0.15]].map(p=>new THREE.Vector2(...p)));
 const shape=new THREE.LatheGeometry(outline.getPoints(160),96);
 const pos=shape.attributes.position, colors=[];
 const MUZZLE=new THREE.Color('#6ca866');
@@ -156,7 +156,7 @@ for(let i=0;i<pos.count;i++){
   const c=GREEN.clone();
   if(z<0){
     c.lerp(MUZZLE,THREE.MathUtils.clamp((1-Math.hypot(x/0.11,(y+0.07)/0.06))*3,0,1));
-    c.lerp(CREAM,THREE.MathUtils.clamp((1-Math.hypot(x/0.098,(y+0.405)/0.148))*15,0,1));
+    c.lerp(CREAM,THREE.MathUtils.clamp((1-Math.hypot(x/0.095,(y+0.37)/0.125))*15,0,1));
   }
   colors.push(c.r,c.g,c.b);
 }
@@ -166,14 +166,19 @@ part(shape,new THREE.MeshStandardMaterial({vertexColors:true,map:hairs,roughness
 // visage (visible seulement dans le miroir pour ne pas gêner la vue)
 const face=new THREE.Group(); body.add(face);
 const shiny=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
+const skin=mat(hairs,0.9,0,0x86b878);
+const black=shiny(0x111111);
+part(ball(0.075),skin,face,0,-0.068,-0.142).scale.set(1.35,0.85,0.8);
 for(const s of [-1,1]){
-  const eye=new THREE.Group(); eye.position.set(s*0.078,0.015,-0.14); eye.rotation.y=-s*0.45; face.add(eye);
-  part(new THREE.TorusGeometry(0.047,0.009,12,32),mat(hairs,0.95,0,0x3f7a48),eye,0,0,-0.006);
-  part(ball(0.047),shiny(0xf5f4ec),eye).scale.z=0.7;
-  part(ball(0.031),shiny(0x6b4320),eye,-s*0.004,0,-0.027).scale.z=0.35;
-  part(ball(0.021),shiny(0x080604),eye,-s*0.004,0,-0.033).scale.z=0.35;
-  part(ball(0.007),new THREE.MeshBasicMaterial({color:0xffffff}),eye,0.008,0.012,-0.041);
-  part(new THREE.CapsuleGeometry(0.0038,0.026,4,8),shiny(0x111111),face,s*0.012,-0.07,-0.178).rotation.z=s*0.95;
+  const eye=new THREE.Group(); eye.position.set(s*0.056,0.012,-0.148); eye.rotation.y=-s*0.35; face.add(eye);
+  part(ball(0.027),shiny(0xf5f4ec),eye).scale.z=0.6;
+  part(ball(0.019),shiny(0x6b4320),eye,0,0,-0.012).scale.z=0.4;
+  part(ball(0.012),black,eye,0,0,-0.017).scale.z=0.4;
+  const brow=part(new THREE.CapsuleGeometry(0.024,0.075,8,12),furMat,face,s*0.058,0.052,-0.138);
+  brow.rotation.set(0,-s*0.4,Math.PI/2+s*0.2);
+  part(ball(0.011),black,face,s*0.022,-0.047,-0.2).scale.set(1.2,0.8,0.5);
+  part(new THREE.CapsuleGeometry(0.004,0.03,4,8),black,face,s*0.014,-0.092,-0.199).rotation.z=s*1.15;
+  part(ball(0.038),furMat,face,s*0.165,-0.005,-0.01).scale.z=0.5;
 }
 face.visible=false;
 const reflect=mirror.onBeforeRender;
@@ -183,22 +188,22 @@ mirror.onBeforeRender=function(...a){face.visible=true; reflect.apply(this,a); f
 const hands={};
 for(const [name,sign] of [['left',-1],['right',1]]){
   const anchor=new THREE.Group(); rig.add(anchor);
-  part(ball(0.044),furMat,anchor).scale.set(1.05,0.8,1);
-  for(const i of [-1,0,1]){
-    const f=part(new THREE.CapsuleGeometry(0.014,0.035,6,10),furMat,anchor,i*0.03,-0.008,-0.05);
-    f.rotation.set(Math.PI/2,0,i*0.4);
-    part(ball(0.019),furMat,anchor,i*0.043,-0.008,-0.078-(i?0:0.008));
+  part(ball(0.06),furMat,anchor).scale.set(1.1,0.75,1.05);
+  for(const i of [-1.5,-0.5,0.5,1.5]){
+    const f=part(new THREE.CapsuleGeometry(0.018,0.04,6,10),furMat,anchor,i*0.033,-0.012,-0.072);
+    f.rotation.x=Math.PI/2-0.25;
   }
-  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.11,-0.255,0); body.add(shoulder);
+  part(new THREE.CapsuleGeometry(0.02,0.03,6,10),furMat,anchor,-sign*0.072,-0.015,-0.02).rotation.set(Math.PI/2,0,sign*0.8);
+  const shoulder=new THREE.Object3D(); shoulder.position.set(sign*0.155,-0.24,0); body.add(shoulder);
   const arm=new THREE.Mesh(new THREE.BufferGeometry(),furMat); arm.frustumCulled=false; arm.castShadow=true; scene.add(arm);
   hands[name]={sign,anchor,shoulder,arm,connected:false,had:false,touching:false,now:new THREE.Vector3(),prev:new THREE.Vector3()};
 }
 function drawArm(h){
   const a=h.shoulder.getWorldPosition(new THREE.Vector3()), b=h.anchor.getWorldPosition(new THREE.Vector3());
-  const out=new THREE.Vector3(h.sign*0.085,0.035,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
+  const out=new THREE.Vector3(h.sign*0.12,0.04,0).applyQuaternion(bodyRoot.getWorldQuaternion(new THREE.Quaternion()));
   const elbow=a.clone().lerp(b,0.45).add(out);
   h.arm.geometry.dispose();
-  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,elbow,b]),24,0.033,14);
+  h.arm.geometry=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,elbow,b]),24,0.048,14);
 }
 
 // ---------- MANETTES ----------
@@ -271,14 +276,13 @@ function move(dt){
   if(feet<=ground){rig.position.y=ground+EYE-head.y; velY=0;}
   rig.position.y=Math.min(rig.position.y,2.15-head.y);
 
-  // une main ne traverse pas le sol : elle soulève le corps
-  rig.updateMatrixWorld(true);
-  let low=0.04;
-  for(const h of Object.values(hands)) if(h.connected) low=Math.min(low,h.anchor.getWorldPosition(h.now).y);
-  if(low<0.04){rig.position.y+=0.04-low; velY=0;}
-
   rig.updateMatrixWorld(true);
   for(const h of Object.values(hands)) if(h.touching) h.anchor.getWorldPosition(h.prev);
+  // les mains se posent sur le sol sans soulever le corps
+  for(const h of Object.values(hands)){
+    const y=h.anchor.getWorldPosition(h.now).y;
+    if(y<0.04) h.anchor.position.y+=0.04-y;
+  }
 }
 
 // ---------- LANCEMENT ----------
