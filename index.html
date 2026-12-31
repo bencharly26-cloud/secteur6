@@ -8,14 +8,14 @@
 body{margin:0;background:#020304;color:#d8d0b8;font-family:Courier New,monospace;text-align:center}
 canvas{display:none}
 #ui{padding:30vh 20px}
-button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;padding:12px 20px;font:14px Courier New}
+button{display:none;background:#021206;color:#4dff7a;border:1px solid #4dff7a;padding:12px 20px;font:14px Courier New;cursor:pointer}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
 </script>
 </head>
 <body>
-<div id="ui"><p>SECTEUR 6 — VERSION 13</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
+<div id="ui"><p>SECTEUR 6 — VERSION 14</p><p id="status">Vérification...</p><button id="btn">[ ENTRER EN VR ]</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -32,10 +32,41 @@ renderer.toneMapping=THREE.ACESFilmicToneMapping;
 document.body.append(renderer.domElement);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x020304);
+scene.fog=new THREE.FogExp2(0x050706,0.09);
 const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.08,50);
 const rig=new THREE.Group(), bodyRoot=new THREE.Group();
 rig.add(camera,bodyRoot);
 scene.add(rig);
+
+// ---------- AUDIO PROCEDURAL (Web Audio API) ----------
+let audioCtx=null;
+function initAudio(){
+  if(audioCtx) return;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC) return;
+  audioCtx=new AC();
+  // Léger bourdonnement de néon en fond
+  const hum=audioCtx.createOscillator(), humGain=audioCtx.createGain(), humFilter=audioCtx.createBiquadFilter();
+  hum.type='sawtooth'; hum.frequency.value=50;
+  humFilter.type='lowpass'; humFilter.frequency.value=120;
+  humGain.gain.value=0.015;
+  hum.connect(humFilter); humFilter.connect(humGain); humGain.connect(audioCtx.destination);
+  hum.start();
+}
+function playClick(){
+  if(!audioCtx) return;
+  const t=audioCtx.currentTime, o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type='square'; o.frequency.setValueAtTime(620,t); o.frequency.exponentialRampToValueAtTime(180,t+0.035);
+  g.gain.setValueAtTime(0.06,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.04);
+  o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+0.045);
+}
+function playThump(strength=1){
+  if(!audioCtx) return;
+  const t=audioCtx.currentTime, o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(95,t); o.frequency.exponentialRampToValueAtTime(32,t+0.12);
+  g.gain.setValueAtTime(Math.min(0.22,0.08*strength),t); g.gain.exponentialRampToValueAtTime(0.001,t+0.14);
+  o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t+0.15);
+}
 
 // ---------- TEXTURES ----------
 function tex(size,draw,rx=1,ry=1){
@@ -51,7 +82,7 @@ const rnd=Math.random;
 function grime(base,rust,rx,ry){
   return tex(256,(g,s)=>{
     g.fillStyle=base; g.fillRect(0,0,s,s);
-    for(let i=0;i<2500;i++){g.fillStyle=`rgba(0,0,0,${rnd()*0.15})`; g.fillRect(rnd()*s,rnd()*s,3,3);}
+    for(let i=0;i<2500;i++){g.fillStyle=`rgba(0,0,0,${rnd()*0.16})`; g.fillRect(rnd()*s,rnd()*s,3,3);}
     for(let i=0;i<rust;i++){
       const x=rnd()*s,y=rnd()*s,gr=g.createLinearGradient(x,y,x,y+90);
       gr.addColorStop(0,'rgba(115,48,18,.65)'); gr.addColorStop(1,'rgba(90,38,14,0)');
@@ -59,25 +90,24 @@ function grime(base,rust,rx,ry){
     }
   },rx,ry);
 }
-function fur(base,line,rep){
-  return tex(256,(g,s)=>{
-    g.fillStyle=base; g.fillRect(0,0,s,s);
-    g.strokeStyle=line; g.globalAlpha=0.2;
-    for(let i=0;i<4000;i++){const x=rnd()*s,y=rnd()*s; g.beginPath(); g.moveTo(x,y); g.lineTo(x+rnd()*3-1.5,y+4+rnd()*9); g.stroke();}
-  },rep,rep);
-}
 const mat=(map,rough=0.7,metal=0.1,color=0xffffff)=>new THREE.MeshStandardMaterial({map,color,roughness:rough,metalness:metal});
-const wall=mat(grime('#59625c',16,2,1),0.72,0.4);
+const wall=mat(grime('#4f5953',18,3,2),0.74,0.35);
+const ceilMat=mat(grime('#2e3330',8,3,3),0.85,0.2);
 const floor=mat(tex(256,g=>{
-  g.fillStyle='#3f4245'; g.fillRect(0,0,256,256);
-  g.strokeStyle='#7f8387'; g.lineWidth=6;
+  g.fillStyle='#373b3e'; g.fillRect(0,0,256,256);
+  g.strokeStyle='#6e7377'; g.lineWidth=6;
   for(let y=0;y<8;y++)for(let x=0;x<8;x++){const cx=x*32+16,cy=y*32+16,d=(x+y)%2?9:-9; g.beginPath(); g.moveTo(cx-9,cy-d); g.lineTo(cx+9,cy+d); g.stroke();}
-},2,4),0.65,0.6);
-const dark=mat(null,0.5,0.7,0x222426);
+},4,5),0.65,0.55);
+const dark=mat(null,0.48,0.75,0x202326);
+const steel=mat(null,0.38,0.85,0x3a4044);
 const wood=mat(grime('#6a4a2e',0),0.82,0);
+const woodTrim=mat(grime('#4d341f',0),0.88,0);
 const beige=mat(grime('#cfc3a0',3),0.55,0.05);
+const cableMat=mat(null,0.7,0.1,0x141516);
+const yellowMat=mat(grime('#b08a12',6),0.48,0.45);
 
-// ---------- DÉCOR ----------
+// ---------- DÉCOR (LOBBY AGRANDI : 4.5m x 6.5m x 3.2m) ----------
+const ROOM_W=4.5, ROOM_H=3.2, Z_BACK=-3.25, Z_FRONT=3.25;
 const touchBoxes=[], obstacles=[];
 function solid(o,touch,block){
   o.castShadow=o.receiveShadow=true;
@@ -92,57 +122,140 @@ function box(w,h,d,m,x,y,z,touch=true,block=false){
   o.position.set(x,y,z);
   return solid(o,touch,block);
 }
-box(2.5,0.1,5.1,floor,0,-0.05,-0.5);
-box(2.5,0.1,5.1,wall,0,2.35,-0.5,false);
-box(0.1,2.3,5,wall,-1.25,1.15,-0.5);
-box(0.1,2.3,5,wall,1.25,1.15,-0.5);
-box(2.4,2.3,0.1,wall,0,1.15,-3.05);
-for(const s of [-1,1]) box(1.18,2.3,0.08,wall,s*0.6,1.15,2.05);
+function cable(points,r=0.012){
+  const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+  const m=new THREE.Mesh(new THREE.TubeGeometry(curve,20,r,8,false),cableMat);
+  m.castShadow=true; scene.add(m);
+}
 
-box(0.05,2.2,1.68,dark,-1.185,1.1,-0.55,false);
-const mirror=new Reflector(new THREE.PlaneGeometry(1.58,2.16),{textureWidth:512,textureHeight:512,color:0xc8d4cc});
+// Sol, plafond et murs
+box(ROOM_W,0.1,6.6,floor,0,-0.05,0);
+box(ROOM_W,0.1,6.6,ceilMat,0,ROOM_H+0.05,0,false);
+box(0.12,ROOM_H,6.6,wall,-ROOM_W/2,ROOM_H/2,0);
+box(0.12,ROOM_H,6.6,wall,ROOM_W/2,ROOM_H/2,0);
+box(ROOM_W,ROOM_H,0.12,wall,0,ROOM_H/2,Z_BACK);
+box(ROOM_W,ROOM_H,0.12,wall,0,ROOM_H/2,Z_FRONT);
+
+// Poutres métalliques structurelles (relief des murs et plafond)
+for(const z of [-3.18,-1.0,1.0,3.18]){
+  for(const s of [-1,1]){
+    box(0.18,ROOM_H,0.18,dark,s*(ROOM_W/2-0.08),ROOM_H/2,z,true,false);
+  }
+  box(ROOM_W,0.18,0.18,dark,0,ROOM_H-0.09,z,false,false);
+}
+// Plinthes métalliques en bas des murs
+box(0.06,0.14,6.4,dark,-ROOM_W/2+0.08,0.07,0,false);
+box(0.06,0.14,6.4,dark,ROOM_W/2-0.08,0.07,0,false);
+
+// Porte blindée fermée sur le mur arrière
+box(1.5,2.4,0.1,steel,0,1.2,Z_FRONT-0.08,true,false);
+box(1.66,2.48,0.06,dark,0,1.24,Z_FRONT-0.06,false,false);
+box(0.08,0.22,0.08,yellowMat,-0.55,1.1,Z_FRONT-0.16,false,false);
+const signTex=tex(256,g=>{
+  g.fillStyle='#1a0505'; g.fillRect(0,0,256,256);
+  g.strokeStyle='#ff4d4d'; g.lineWidth=10; g.strokeRect(10,10,236,236);
+  g.fillStyle='#ff4d4d'; g.font='bold 46px Courier New'; g.textAlign='center';
+  g.fillText('SECTEUR 6',128,110); g.fillText('VERROUILLE',128,175);
+});
+const doorSign=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.38),new THREE.MeshBasicMaterial({map:signTex}));
+doorSign.rotation.y=Math.PI; doorSign.position.set(0,2.72,Z_FRONT-0.08); scene.add(doorSign);
+
+// Tuyau industriel le long du mur gauche en haut
+const pipe=new THREE.Mesh(new THREE.CylinderGeometry(0.055,0.055,6.4,12),steel);
+pipe.rotation.x=Math.PI/2; pipe.position.set(-ROOM_W/2+0.14,2.85,0); scene.add(pipe);
+
+// Miroir totalement dégagé sur le mur gauche
+box(0.05,2.25,1.8,dark,-ROOM_W/2+0.09,1.125,-0.55,false);
+const mirror=new Reflector(new THREE.PlaneGeometry(1.68,2.14),{textureWidth:512,textureHeight:512,color:0xc8d4cc});
 mirror.rotation.y=Math.PI/2;
-mirror.position.set(-1.155,1.09,-0.55);
+mirror.position.set(-ROOM_W/2+0.125,1.125,-0.55);
 scene.add(mirror);
 
-// Bureau bas et PC rétro
-box(1.5,0.07,0.7,wood,0,0.42,-2.6,false,true);
-for(const x of [-0.68,0.68]) for(const z of [-2.9,-2.3]) box(0.07,0.39,0.07,dark,x,0.195,z,false);
-box(0.56,0.46,0.14,beige,-0.1,0.8,-2.62,false);
-box(0.46,0.38,0.3,beige,-0.1,0.8,-2.83,false);
-box(0.22,0.1,0.2,beige,-0.1,0.5,-2.68,false);
-box(0.22,0.48,0.46,beige,0.48,0.695,-2.72,false);
+// Bureau bas et PC rétro (centré contre le mur du fond)
+const DESK_Z=-2.78;
+box(1.6,0.07,0.75,wood,0,0.42,DESK_Z,false,true);
+for(const x of [-0.72,0.72]) for(const z of [DESK_Z-0.31,DESK_Z+0.31]) box(0.07,0.39,0.07,dark,x,0.195,z,false);
+// Écran avec cadre noir
+box(0.58,0.48,0.14,beige,-0.1,0.8,DESK_Z-0.02,false);
+box(0.46,0.38,0.3,beige,-0.1,0.8,DESK_Z-0.23,false);
+box(0.5,0.385,0.02,dark,-0.1,0.815,DESK_Z+0.048,false); // cadre noir
+box(0.22,0.1,0.2,beige,-0.1,0.5,DESK_Z-0.08,false);
+box(0.22,0.48,0.46,beige,0.48,0.695,DESK_Z-0.12,false); // tour PC
 const screen=new THREE.Mesh(new THREE.PlaneGeometry(0.46,0.345),new THREE.MeshBasicMaterial({toneMapped:false}));
-screen.position.set(-0.1,0.815,-2.545);
+screen.position.set(-0.1,0.815,DESK_Z+0.062);
 scene.add(screen);
+// Châssis noir sous le clavier
+box(0.92,0.018,0.26,dark,-0.02,0.456,DESK_Z+0.18,false);
+// Câbles du PC
+cable([[-0.1,0.75,DESK_Z-0.38],[-0.1,0.4,DESK_Z-0.42],[-0.1,0.03,DESK_Z-0.45]],0.012);
+cable([[0.48,0.62,DESK_Z-0.35],[0.48,0.25,DESK_Z-0.42],[0.35,0.03,DESK_Z-0.45]],0.014);
+cable([[-0.02,0.456,DESK_Z+0.05],[-0.02,0.456,DESK_Z-0.05],[0.4,0.47,DESK_Z-0.15]],0.008);
 
-for(const [s,x,y,z] of [[0.6,-0.85,0.3,-0.6],[0.45,-0.9,0.825,-0.65],[0.55,0.88,0.275,0.9]]) box(s,s,s,wood,x,y,z,true,true);
-const barrel=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,20),mat(null,0.5,0.5,0xb08a12));
-barrel.position.set(0.85,0.4,-1.4);
-solid(barrel,true,true);
+// Caisses avec renforts (regroupées à droite pour créer un parcours de grimpette)
+function crate(s,x,y,z){
+  const g=new THREE.Group(); g.position.set(x,y,z);
+  const base=new THREE.Mesh(new RoundedBoxGeometry(s,s,s,2,0.01),wood);
+  base.castShadow=base.receiveShadow=true; g.add(base);
+  const t=0.045, o=s/2-t/2+0.005;
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const post=new THREE.Mesh(new THREE.BoxGeometry(t,s+0.01,t),woodTrim);
+    post.position.set(sx*o,0,sz*o); g.add(post);
+  }
+  scene.add(g);
+  const b=new THREE.Box3().setFromObject(base);
+  touchBoxes.push(b); obstacles.push(b);
+}
+crate(0.65,1.55,0.325,-1.2);
+crate(0.55,1.65,0.275,-0.5);
+crate(0.5,1.58,0.89,-1.18);
+crate(0.6,1.6,0.3,1.5);
 
-scene.add(new THREE.HemisphereLight(0x6c8294,0x1a140b,1));
-const lamp=new THREE.PointLight(0xffdfa8,5.5,8.5);
-lamp.position.set(0,2.1,0);
+// Tonneau détaillé (cerclages métalliques + bouchon)
+const barrelGroup=new THREE.Group(); barrelGroup.position.set(1.5,0.4,-2.1);
+const barrelBody=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,0.8,20),yellowMat);
+barrelBody.castShadow=barrelBody.receiveShadow=true; barrelGroup.add(barrelBody);
+for(const ry of [-0.28,0,0.28]){
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.252,0.014,8,24),dark);
+  ring.rotation.x=Math.PI/2; ring.position.y=ry; barrelGroup.add(ring);
+}
+const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,0.04,10),dark);
+cap.position.set(0.11,0.41,0.05); barrelGroup.add(cap);
+scene.add(barrelGroup);
+const bb=new THREE.Box3().setFromObject(barrelBody);
+touchBoxes.push(bb); obstacles.push(bb);
+
+// ---------- ÉCLAIRAGE & LAMPE PHYSIQUE ----------
+scene.add(new THREE.HemisphereLight(0x526570,0x14100a,0.38));
+
+// Suspension et néon industriel au plafond
+box(1.1,0.08,0.24,dark,0,ROOM_H-0.06,0,false);
+const neonTube=new THREE.Mesh(new THREE.BoxGeometry(0.96,0.045,0.12),new THREE.MeshBasicMaterial({color:0xfff1cc}));
+neonTube.position.set(0,ROOM_H-0.11,0); scene.add(neonTube);
+const lamp=new THREE.PointLight(0xffdfa8,9.5,12,1.6);
+lamp.position.set(0,ROOM_H-0.25,0);
+lamp.castShadow=true;
 scene.add(lamp);
 
+// Lueur verte émise par l'écran du PC
+const pcLight=new THREE.PointLight(0x4dff7a,1.8,3.2,2);
+pcLight.position.set(-0.1,0.82,DESK_Z+0.32);
+scene.add(pcLight);
+
 // ---------- PERSONNAGE ----------
-const EYE=0.6;   // hauteur des yeux quand le ventre touche le sol
-const ARM=1.05;  // longueur des bras (plus grand = plus longs)
+const EYE=0.6;
+const ARM=1.05;
 const GREEN=new THREE.Color('#4f9058'), CREAM=new THREE.Color('#e6dcc0');
 const hairs=tex(256,g=>{
   g.fillStyle='#fff'; g.fillRect(0,0,256,256);
   g.strokeStyle='#777'; g.globalAlpha=0.35;
   for(let i=0;i<3500;i++){const x=rnd()*256,y=rnd()*256; g.beginPath(); g.moveTo(x,y); g.lineTo(x+rnd()*2-1,y+3+rnd()*5); g.stroke();}
 },3,3);
-const furMat=mat(hairs,0.95,0,GREEN);
 function part(geo,m,parent,x=0,y=0,z=0){
   const o=new THREE.Mesh(geo,m); o.position.set(x,y,z); o.castShadow=true; parent.add(o); return o;
 }
 const ball=r=>new THREE.SphereGeometry(r,24,18);
 
 const body=new THREE.Group(); bodyRoot.add(body);
-// une seule forme lisse : ventre rond, cou fin, tête ronde
 const outline=new THREE.SplineCurve([[0,-0.6],[0.07,-0.59],[0.11,-0.555],[0.125,-0.49],[0.13,-0.42],[0.15,-0.34],[0.182,-0.27],[0.188,-0.22],[0.152,-0.17],[0.128,-0.145],[0.14,-0.12],[0.165,-0.07],[0.155,0],[0.12,0.075],[0.07,0.13],[0,0.15]].map(p=>new THREE.Vector2(...p)));
 const shape=new THREE.LatheGeometry(outline.getPoints(160),96);
 const pos=shape.attributes.position, colors=[];
@@ -159,7 +272,7 @@ for(let i=0;i<pos.count;i++){
 shape.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
 part(shape,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.65}),body);
 
-// visage (visible seulement dans le miroir pour ne pas gêner la vue)
+// visage (visible seulement dans le miroir)
 const face=new THREE.Group(); body.add(face);
 const shiny=c=>new THREE.MeshStandardMaterial({color:c,roughness:0.15});
 const skin=mat(hairs,0.9,0,0x86b878);
@@ -177,7 +290,7 @@ face.visible=false;
 const reflect=mirror.onBeforeRender;
 mirror.onBeforeRender=function(...a){face.visible=true; reflect.apply(this,a); face.visible=false;};
 
-// mains lisses (une seule forme) : pouce, index, majeur
+// mains lisses SDF
 const rubber=new THREE.MeshStandardMaterial({color:GREEN,roughness:0.65});
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 const line=new THREE.Line3(), near=new THREE.Vector3();
@@ -185,9 +298,9 @@ function capDist(p,c){ line.set(c[0],c[1]); line.closestPointToPoint(p,true,near
 const smin=(a,b)=>{const k=0.018, h=Math.max(k-Math.abs(a-b),0)/k; return Math.min(a,b)-h*h*k*0.25;};
 function makeHand(s){
   const fingers=[
-    [V(-s*0.026,-0.004,0.018),V(-s*0.078,-0.012,-0.032),0.02],  // pouce
-    [V(-s*0.022,0,-0.028),V(-s*0.03,0,-0.11),0.018],            // index
-    [V(s*0.022,0,-0.028),V(s*0.03,0,-0.11),0.018]];             // majeur
+    [V(-s*0.026,-0.004,0.018),V(-s*0.078,-0.012,-0.032),0.02],
+    [V(-s*0.022,0,-0.028),V(-s*0.03,0,-0.11),0.018],
+    [V(s*0.022,0,-0.028),V(s*0.03,0,-0.11),0.018]];
   const palm=[[V(-s*0.016,0,0.015),V(-s*0.022,0,-0.03),0.028],[V(s*0.016,0,0.015),V(s*0.022,0,-0.03),0.028],
     [V(0,0,0.085),V(0,0,0.01),0.043]];
   const sdf=p=>[...palm,...fingers].reduce((d,c)=>smin(d,capDist(p,c)),1);
@@ -271,7 +384,7 @@ function drawArm(h){
   const curve=new THREE.CatmullRomCurve3([a,a.clone().lerp(back,0.5).add(out),back,b]);
   const N=32, R=16, geo=new THREE.TubeGeometry(curve,N,0.043,R), pos=geo.attributes.position, p=new THREE.Vector3();
   for(let i=0;i<=N;i++){
-    const c=curve.getPointAt(i/N), k=1+0.8*(1-i/N)**4; // épaule évasée, sans cassure
+    const c=curve.getPointAt(i/N), k=1+0.8*(1-i/N)**4;
     for(let j=0;j<=R;j++){ const v=i*(R+1)+j; p.fromBufferAttribute(pos,v).sub(c).multiplyScalar(k).add(c); pos.setXYZ(v,p.x,p.y,p.z); }
   }
   h.arm.geometry.dispose(); h.arm.geometry=geo;
@@ -280,8 +393,8 @@ function drawArm(h){
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
 let turnX=0, turnWait=0, velY=0, velX=0, velZ=0, lastGround=0;
-const GRAVITY=6;  // force de la gravité (plus petit = plus léger)
-const JUMP=1.3; // force du saut (plus grand = plus haut)
+const GRAVITY=6;
+const JUMP=1.3;
 function readControllers(frame){
   const ref=renderer.xr.getReferenceSpace(), viewer=frame.getViewerPose(ref);
   if(!viewer) return false;
@@ -298,7 +411,7 @@ function readControllers(frame){
     h.anchor.quaternion.copy(pose.transform.orientation);
     h.connected=true;
     const bt=src.gamepad?.buttons;
-    if(bt) h.want=[(bt[4]?.pressed||bt[5]?.pressed)?1:0, bt[0]?.value??0, bt[1]?.value??0]; // A/B, gâchette, latéral
+    if(bt) h.want=[(bt[4]?.pressed||bt[5]?.pressed)?1:0, bt[0]?.value??0, bt[1]?.value??0];
     if(src.handedness==='right') turnX=src.gamepad?.axes[2]??0;
   }
   return true;
@@ -321,9 +434,7 @@ function move(dt){
     if(h.had){
       delta.subVectors(h.prev,h.now);
       const down=delta.y/dt;
-      // poser la main en appuyant = elle reste ancrée au sol
       if(h.now.y<0.06 && down>0.25) h.planted=true;
-      // la relever quand le ventre touche le sol (ou d'un coup sec) la libère
       if(h.planted && ((delta.y<-0.001 && resting) || down<-1.2)) h.planted=false;
       if(h.now.y<0.1 && down>1.4){ hit=Math.max(hit,down); hitX+=delta.x/dt; hitZ+=delta.z/dt; }
       if(grip || h.planted){ holding=true; push.add(delta.clampLength(0,0.1)); count++; }
@@ -332,7 +443,8 @@ function move(dt){
   }
   if(count) rig.position.addScaledVector(push,1/count);
   if(hit && grounded && velY<=0.1){
-    velY=Math.min(hit*JUMP,4);
+    playThump(hit*0.5);
+    velY=Math.min(hit*JUMP,4.2);
     velX=THREE.MathUtils.clamp(hitX*0.8,-3,3);
     velZ=THREE.MathUtils.clamp(hitZ*0.8,-3,3);
     for(const h of Object.values(hands)) h.planted=false;
@@ -344,7 +456,6 @@ function move(dt){
     rig.position.x+=velX*dt; rig.position.y+=velY*dt; rig.position.z+=velZ*dt;
   }
 
-  // rotation par crans autour de la tête
   turnWait-=dt;
   if(turnWait<=0 && Math.abs(turnX)>0.6){
     const a=-Math.sign(turnX)*Math.PI/4;
@@ -356,7 +467,7 @@ function move(dt){
 
   rig.updateMatrixWorld(true);
   const p=headWorld().clone();
-  const x=THREE.MathUtils.clamp(p.x,-1.0,1.0), z=THREE.MathUtils.clamp(p.z,-2.8,1.8);
+  const x=THREE.MathUtils.clamp(p.x,-1.95,1.95), z=THREE.MathUtils.clamp(p.z,-2.95,2.95);
   rig.position.x+=x-p.x; rig.position.z+=z-p.z;
   const feet=rig.position.y+head.y-EYE;
   let ground=0;
@@ -365,14 +476,12 @@ function move(dt){
     if(feet>b.max.y-0.12){ if(d<0.1) ground=Math.max(ground,b.max.y); }
     else if(d>0 && d<0.18){ rig.position.x+=dx/d*(0.18-d); rig.position.z+=dz/d*(0.18-d); }
   }
-  // le ventre ne passe jamais sous le sol
   lastGround=ground;
   if(feet<=ground){rig.position.y=ground+EYE-head.y; if(velY<=0){velX=velY=velZ=0;}}
-  if(rig.position.y>2.15-head.y){rig.position.y=2.15-head.y; velY=Math.min(velY,0);}
+  if(rig.position.y>ROOM_H-0.2-head.y){rig.position.y=ROOM_H-0.2-head.y; velY=Math.min(velY,0);}
 
   rig.updateMatrixWorld(true);
   for(const h of Object.values(hands)) if(h.connected){h.anchor.getWorldPosition(h.prev); h.had=true;}
-  // les mains se posent sur le sol sans soulever le corps
   for(const h of Object.values(hands)){
     const y=h.anchor.getWorldPosition(h.now).y;
     if(y<0.04) h.anchor.position.y+=0.04-y;
@@ -402,7 +511,7 @@ function paint(){
 function draw(){
   const text=(t,x,y,size=30,c='#4dff7a')=>{sg.fillStyle=c; sg.font=`bold ${size}px Courier New`; sg.fillText(t,x,y);};
   sg.fillStyle='#021206'; sg.fillRect(0,0,512,384);
-  text('v13',450,372,20);
+  text('v14',450,372,20);
   if(page==='start'){ text('SECTEUR 6',120,140,50); text('APPUIE SUR UNE TOUCHE',60,230,30); }
   else{
     sg.fillStyle='#4dff7a'; sg.fillRect(145,20,3,330);
@@ -428,6 +537,7 @@ function draw(){
   scrTex.needsUpdate=true;
 }
 function press(k){
+  playClick();
   if(page==='start') page='room';
   else if(k==='↓') page='color';
   else if(k==='↑') page='room';
@@ -445,24 +555,24 @@ function press(k){
 // clavier AZERTY
 const keys=[];
 function key(label,x,z){
-  const m=box(0.06,0.025,0.042,beige,x,0.468,z,false);
+  const m=box(0.06,0.025,0.042,beige,x,0.474,z,false);
   const t=tex(128,g=>{g.fillStyle='#d8ccaa'; g.fillRect(0,0,128,128); g.fillStyle='#222'; g.textAlign='center'; g.textBaseline='middle';
     g.font=`bold ${label.length>1?48:88}px Arial`; g.fillText(label,64,68);});
   const top=new THREE.Mesh(new THREE.PlaneGeometry(0.052,0.036),new THREE.MeshBasicMaterial({map:t}));
   top.rotation.x=-Math.PI/2; top.position.y=0.0128; m.add(top);
   keys.push({label,m,x,z,down:0});
 }
-['1234567890','AZERTYUIOP','QSDFGHJKLM','WXCVBN'].forEach((r,j)=>[...r].forEach((l,i)=>key(l,-0.41+i*0.068,-2.49+j*0.05)));
-key('EFF',0.01,-2.34); key('OK',0.078,-2.34);
-key('↑',0.32,-2.40); key('←',0.252,-2.35); key('↓',0.32,-2.35); key('→',0.388,-2.35);
+['1234567890','AZERTYUIOP','QSDFGHJKLM','WXCVBN'].forEach((r,j)=>[...r].forEach((l,i)=>key(l,-0.41+i*0.068,DESK_Z+0.11+j*0.05)));
+key('EFF',0.01,DESK_Z+0.26); key('OK',0.078,DESK_Z+0.26);
+key('↑',0.32,DESK_Z+0.20); key('←',0.252,DESK_Z+0.25); key('↓',0.32,DESK_Z+0.25); key('→',0.388,DESK_Z+0.25);
 let wait=0;
 function typing(dt){
   wait-=dt;
-  for(const k of keys){ k.down-=dt; k.m.position.y=k.down>0?0.458:0.468; }
+  for(const k of keys){ k.down-=dt; k.m.position.y=k.down>0?0.464:0.474; }
   for(const h of Object.values(hands)){
     if(!h.connected) continue;
     const p=h.anchor.localToWorld(new THREE.Vector3(-h.sign*0.03,0,-0.11));
-    const k=keys.find(k=>Math.abs(p.x-k.x)<0.033 && Math.abs(p.z-k.z)<0.025 && p.y<0.51 && p.y>0.42);
+    const k=keys.find(k=>Math.abs(p.x-k.x)<0.033 && Math.abs(p.z-k.z)<0.025 && p.y<0.52 && p.y>0.42);
     if(k && k!==h.key && wait<=0){ k.down=0.15; wait=0.15; press(k.label); }
     h.key=k;
   }
@@ -486,6 +596,7 @@ statusEl.textContent=ok?'Prêt pour Meta Quest 3S.':'Casque VR non détecté.';
 if(ok) btn.style.display='inline-block';
 btn.addEventListener('click',async()=>{
   try{
+    initAudio();
     const session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']});
     session.addEventListener('end',()=>{renderer.setAnimationLoop(null); renderer.domElement.style.display='none'; ui.style.display='block';});
     rig.position.set(0,0,0.6); rig.rotation.set(0,0,0); velY=0;
