@@ -463,10 +463,35 @@ function drawArm(h){
 }
 
 // ---------- SECTEUR 6 : GRANDE SALLE 10 x 10 x 10 m ET 4 MAGASINS ----------
-function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,body,playThump}){
+const doorCollider={type:'box',minX:-DOOR_W/2,maxX:DOOR_W/2,minZ:DOOR_Z-0.08,maxZ:DOOR_Z+0.08,maxY:DOOR_H};
+colliders.push(doorCollider);
+const doorTouchBox=new THREE.Box3();
+touchBoxes.push(doorTouchBox);
+function syncDoorCollision(){
+  doorPivot.updateMatrixWorld(true);
+  doorTouchBox.setFromObject(doorPanel);
+  const openRatio=THREE.MathUtils.clamp(doorPivot.rotation.y/1.2,0,1);
+  if(openRatio>0.65){
+    doorCollider.minX=-DOOR_W/2-0.16; doorCollider.maxX=-DOOR_W/2+0.16;
+    doorCollider.minZ=DOOR_Z-DOOR_W; doorCollider.maxZ=DOOR_Z+0.08;
+  }else{
+    doorCollider.minX=-DOOR_W/2; doorCollider.maxX=DOOR_W/2;
+    doorCollider.minZ=DOOR_Z-0.12; doorCollider.maxZ=DOOR_Z+0.12;
+  }
+}
+syncDoorCollision();
+
+function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,body,playThump,hands}){
   const Z0=3.31, H=5;
 
-  // On ouvre un passage derrière la porte de la camionnette
+  // On ouvre un passage derrière la porte du lobby et on retire l'ancienne porte bloquante
+  scene.remove(doorPivot);
+  scene.remove(doorSign);
+  const dIdx=colliders.indexOf(doorCollider);
+  if(dIdx>=0) colliders.splice(dIdx,1);
+  const tIdx=touchBoxes.indexOf(doorTouchBox);
+  if(tIdx>=0) touchBoxes.splice(tIdx,1);
+
   for(const o of [...scene.children])
     if(o.isMesh && o.position.x===0 && (o.position.z===3.25 || (Math.abs(o.position.z-3.19)<0.001 && o.position.y===1.24))) scene.remove(o);
   for(let i=touchBoxes.length-1;i>=0;i--){
@@ -481,7 +506,11 @@ function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,
   box(10,0.1,10,steel,0,H+0.05,Z0+5,false);   // sol du 1er étage (à remplir plus tard)
   box(10,0.1,10,dark,0,10.05,Z0+5,false);
   for(const s of [-1,1]){
-    box(0.12,10,10,wall,s*5.06,5,Z0+5);
+    box(0.12,7.4,10,wall,s*5,6.3,Z0+5);
+    for(const [a,b] of [[Z0,4.1],[8.1,8.8],[12.8,Z0+10]]){
+      box(0.12,2.6,b-a,wall,s*5,1.3,(a+b)/2,true,false);
+      colliders.push({type:'box',minX:s*5-0.06,maxX:s*5+0.06,minZ:a,maxZ:b,maxY:2.6});
+    }
     box(2.75,H,0.12,wall,s*3.65,H/2,3.33);
   }
   box(10,10,0.12,wall,0,5,Z0+10.06);
@@ -497,7 +526,7 @@ function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,
   const colors=[0x8a2f2f,0x2f5a8a,0x8a772f,0x3f6a3f];
   let n=0;
   for(const s of [-1,1]) for(const z of [4.1,8.8]){
-    const x=s*2.4;
+    const x=s*5;
     const paint=new THREE.MeshStandardMaterial({color:colors[n++],roughness:0.7});
     const piece=(a,b,y0,y1,block)=>{
       box(0.12,y1-y0,b-a,paint,x,(y0+y1)/2,z+(a+b)/2,true,false);
@@ -514,10 +543,12 @@ function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,
     const door=new THREE.Mesh(new THREE.BoxGeometry(0.08,1.8,1),steel);
     door.position.set(x,0.9,z+2); scene.add(door);
     doors.push({door,x,z:z+2,col:solidBox(x,z+2,0.1,1,1.8)});
-    // côtés, toit et comptoir
-    for(const e of [0.06,3.94]) box(2.6,2.6,0.12,paint,s*3.7,1.3,z+e,true,true);
-    box(2.7,0.1,4,dark,s*3.7,2.65,z+2,false);
-    box(0.5,0.6,2,dark,s*4.4,0.3,z+2,true,true);
+    // sol, côtés, fond, toit et comptoir
+    box(2.8,0.1,4,floor,s*6.4,-0.05,z+2);
+    for(const e of [0.06,3.94]) box(2.8,2.6,0.12,paint,s*6.4,1.3,z+e,true,true);
+    box(0.12,2.6,4,paint,s*7.8,1.3,z+2,true,true);
+    box(2.8,0.1,4,dark,s*6.4,2.65,z+2,false);
+    box(0.5,0.6,2,dark,s*7.4,0.3,z+2,true,true);
   }
 
   // Verre cassé et coupures
@@ -541,10 +572,79 @@ function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,
     }
   }
 
+  // Le personnage qui parle (dernier magasin à droite)
+  const npc=new THREE.Group(); npc.position.set(6.6,0.6,10.8); npc.rotation.y=Math.PI/2; scene.add(npc);
+  const clone=body.clone(true); clone.traverse(o=>{o.visible=true;}); npc.add(clone);
+  const green=new THREE.MeshStandardMaterial({color:0x4f9058,roughness:0.65});
+  const add=(geo,x,y,z)=>{const m=new THREE.Mesh(geo,green); m.position.set(x,y,z); npc.add(m); return m;};
+  for(const e of [-1,1]){
+    const pts=[[e*0.125,-0.25,0],[e*0.27,-0.33,-0.04],[e*0.25,-0.55,-0.1]].map(a=>new THREE.Vector3(...a));
+    add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),20,0.043,12),0,0,0);
+    add(new THREE.SphereGeometry(0.05,16,12),e*0.25,-0.56,-0.11).scale.y=0.8;
+    for(const i of [-1,0,1]) add(new THREE.SphereGeometry(0.022,10,8),e*0.25+i*0.032,-0.575,-0.16);
+  }
+  solidBox(6.6,10.8,0.3,0.4,0.7);
+
+  // bulle de dialogue
+  const canvas=document.createElement('canvas'); canvas.width=512; canvas.height=192;
+  const g=canvas.getContext('2d');
+  const map=new THREE.CanvasTexture(canvas); map.colorSpace=THREE.SRGBColorSpace;
+  const bubble=new THREE.Sprite(new THREE.SpriteMaterial({map,depthWrite:false}));
+  bubble.scale.set(0.96,0.36,1); bubble.position.set(6.5,1.12,10.8); bubble.visible=false; scene.add(bubble);
+  function write(text){
+    g.fillStyle='#f5f0dc'; g.fillRect(0,0,512,192);
+    g.fillStyle='#111'; g.font='bold 30px Courier New'; g.textAlign='center';
+    const lines=[''];
+    for(const word of text.split(' ')){
+      if((lines.at(-1)+word).length>26) lines.push('');
+      lines[lines.length-1]+=word+' ';
+    }
+    lines.forEach((l,i)=>g.fillText(l.trim(),256,100+(i-(lines.length-1)/2)*38));
+    map.needsUpdate=true;
+  }
+  const questions=[
+    ['Qui es-tu ?','Je suis un petit singe, comme toi. Je me cache ici depuis longtemps.'],
+    ['Où je suis ?','Tu es dans le Secteur 6, un vieux laboratoire abandonné.'],
+    ['Comment on sort ?','La sortie est peut-être en haut... mais fais attention au bruit.']];
+  let choice=0, talk=0, menu=false, oldA=false, oldT=false;
+  function showMenu(){
+    g.fillStyle='#f5f0dc'; g.fillRect(0,0,512,192);
+    g.fillStyle='#111'; g.font='bold 30px Courier New'; g.textAlign='left';
+    questions.forEach((q,i)=>g.fillText((i===choice?'> ':'  ')+q[0],30,48+i*42));
+    g.font='20px Courier New'; g.fillText('A : changer   Gâchette : demander',30,176);
+    map.needsUpdate=true;
+  }
+  function babble(){
+    initAudio();
+    const ctx=audioCtx || (audioCtx=new (window.AudioContext||window.webkitAudioContext)());
+    if(ctx.state==='suspended') ctx.resume();
+    for(let i=0;i<14;i++){
+      const t=ctx.currentTime+i*0.09, o=ctx.createOscillator(), v=ctx.createGain();
+      o.type='triangle'; o.frequency.value=280+Math.random()*220;
+      v.gain.setValueAtTime(0.08,t); v.gain.exponentialRampToValueAtTime(0.001,t+0.07);
+      o.connect(v); v.connect(ctx.destination); o.start(t); o.stop(t+0.08);
+    }
+  }
+  function updateNpc(dt,p){
+    const close=Math.hypot(p.x-6.6,p.z-10.8)<1.7;
+    const held=Object.values(hands).filter(h=>h.connected);
+    const A=held.some(h=>h.want[0]>0), T=held.some(h=>h.want[1]>0.7);
+    if(close && talk<=0){
+      if(!menu){ showMenu(); menu=true; }
+      else if(A && !oldA){ choice=(choice+1)%questions.length; showMenu(); }
+      else if(T && !oldT){ write(questions[choice][1]); menu=false; talk=6; babble(); }
+    }
+    if(!close){ menu=false; talk=0; }
+    oldA=A; oldT=T; talk-=dt;
+    bubble.visible=close;
+    npc.position.y=0.6+(talk>4.7?Math.abs(Math.sin(talk*14))*0.025:0);
+  }
+
   const p=new THREE.Vector3();
   return {
     update(dt,rig,head){
       rig.localToWorld(p.copy(head));
+      updateNpc(dt,p);
       const airborne=p.y-0.6>0.15;
       for(const w of windows)
         if(!w.broken && airborne && p.y<1.8 && Math.abs(p.x-w.x)<0.32 && Math.abs(p.z-w.z)<0.5) smash(w);
@@ -564,7 +664,7 @@ function creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,
   };
 }
 
-const salle=creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,body,playThump});
+const salle=creerSalle({THREE,scene,box,colliders,touchBoxes,wall,floor,steel,dark,body,playThump,hands});
 
 // ---------- MANETTES ----------
 const head=new THREE.Vector3(), yaw=new THREE.Euler(), q=new THREE.Quaternion();
@@ -591,26 +691,6 @@ function readControllers(frame){
     if(src.handedness==='right') turnX=src.gamepad?.axes[2]??0;
   }
   return true;
-}
-
-// ---------- ANIMATION DE LA PORTE ----------
-function updateDoor(dt,playerX,playerZ){
-  const dist=Math.hypot(playerX,DOOR_Z-playerZ);
-  const near=dist<2.6;
-  const touching=dist<1.25;
-  if(near!==doorUnlocked) drawDoorSign(near);
-
-  let targetAngle=0;
-  if(touching) targetAngle=1.48;
-  else if(near) targetAngle=0.28;
-
-  const prevAngle=doorPivot.rotation.y;
-  const diff=targetAngle-prevAngle;
-  if(Math.abs(diff)>0.002){
-    doorPivot.rotation.y+=diff*Math.min(1,dt*4.5);
-    if(diff>0.015 && Math.abs(prevAngle-targetAngle)>0.12) playCreak(touching?0.85:0.45);
-    syncDoorCollision();
-  }
 }
 
 // ---------- DÉPLACEMENT ET GRAVITÉ (BASE v15) ----------
@@ -663,10 +743,8 @@ function move(dt){
 
   rig.updateMatrixWorld(true);
   const p=headWorld().clone();
-  let x=THREE.MathUtils.clamp(p.x,-4.85,4.85), z=THREE.MathUtils.clamp(p.z,-2.95,12.95);
+  let x=THREE.MathUtils.clamp(p.x,-7.5,7.5), z=THREE.MathUtils.clamp(p.z,-2.95,13.15);
   rig.position.x+=x-p.x; rig.position.z+=z-p.z;
-
-  updateDoor(dt,x,z);
 
   const feet=rig.position.y+head.y-EYE;
   const R=0.18;
